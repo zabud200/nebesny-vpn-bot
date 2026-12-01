@@ -156,7 +156,7 @@ async def grant_devs(cb: CallbackQuery, state: FSMContext):
         await cb.answer("Сессия истекла", show_alert=True)
         return
 
-    await db.grant_access(tg_id, days, n, sub_name=f"Стандарт ({days} дн.)")
+    await db.grant_access(tg_id, days, n, sub_name=f"Выдан админом")
     await state.clear()
 
     await cb.message.edit_text(
@@ -275,6 +275,7 @@ async def devices_lookup(message: Message, state: FSMContext):
         f"👤 <b>{esc(u['first_name'])}</b> (<code>{tg_id}</code>)\n"
         f"⚡ Статус: {u['status']}\n"
         f"🗓 Доступ до: {fmt_date(u['access_until'])}\n"
+        f"⭐ Баланс: {u.get('stars_balance', 0)}\n"
         f"📱 Устройств: {len(devices)} / {u['max_devices']}\n\n"
     )
     for d in devices:
@@ -424,7 +425,7 @@ async def adm_settings(cb: CallbackQuery):
         "⚙️ <b>Настройки</b>\n\n"
         f"👑 Владелец: <code>{OWNER_ID}</code>\n"
         "💳 Платёжная система: Telegram Stars (XTR)\n"
-        "🌍 Сервер: Германия 🇩🇪\n"
+        "🌍 Сервер: Нидерланды (Amnezia) 🇳🇱\n"
         "🔐 Секреты хранятся в .env\n\n"
         "Расширенные настройки — в следующей версии.",
         reply_markup=kb.admin_menu(),
