@@ -1,5 +1,4 @@
 import asyncio
-from datetime import datetime
 
 from aiogram import Router, F
 from aiogram.filters import Command
@@ -27,8 +26,7 @@ class AdminStates(StatesGroup):
 
 
 def _guard(event) -> bool:
-    uid = event.from_user.id
-    return is_admin(uid)
+    return is_admin(event.from_user.id)
 
 
 @router.message(Command("admin"))
@@ -53,6 +51,7 @@ async def adm_stats(cb: CallbackQuery):
         await cb.answer("Нет доступа", show_alert=True)
         return
     s = await db.get_stats()
+    income = await db.get_income_stars()
     await cb.message.edit_text(
         "📊 <b>Статистика</b>\n\n"
         f"👥 Всего пользователей: <b>{s['total_users']}</b>\n"
@@ -60,7 +59,8 @@ async def adm_stats(cb: CallbackQuery):
         f"⚪ Неактивных: <b>{s['inactive']}</b>\n"
         f"🚫 Заблокированных: <b>{s['blocked']}</b>\n"
         f"📱 Устройств: <b>{s['devices']}</b>\n"
-        f"📨 Открытых обращений: <b>{s['tickets_open']}</b>",
+        f"📨 Открытых обращений: <b>{s['tickets_open']}</b>\n"
+        f"⭐ Доход (Stars): <b>{income} ⭐</b>",
         reply_markup=kb.admin_menu(),
     )
     await cb.answer()
@@ -81,7 +81,7 @@ async def adm_servers(cb: CallbackQuery):
     await cb.answer()
 
 
-# ---------- Users ----------
+# ---------- Users (search) ----------
 @router.callback_query(F.data == "adm:users")
 async def adm_users(cb: CallbackQuery, state: FSMContext):
     if not _guard(cb):
@@ -89,11 +89,10 @@ async def adm_users(cb: CallbackQuery, state: FSMContext):
     users = await db.get_all_users()
     await cb.message.edit_text(
         f"👥 <b>Пользователи</b>\n\nВсего: <b>{len(users)}</b>\n\n"
-        "Чтобы посмотреть конкретного — отправьте его <b>Telegram ID</b>.\n"
-        "Пример: <code>123456789</code>",
+        "Отправьте Telegram ID, чтобы открыть карточку.",
         reply_markup=kb.cancel_kb(),
     )
-    await state.set_state(AdminStates.devices_user_id)  # переиспользуем состояние для поиска
+    await state.set_state(AdminStates.devices_user_id)
     await cb.answer()
 
 
@@ -274,6 +273,8 @@ async def devices_lookup(message: Message, state: FSMContext):
     await state.clear()
     text = (
         f"👤 <b>{esc(u['first_name'])}</b> (<code>{tg_id}</code>)\n"
+        f"⚡ Статус: {u['status']}\n"
+        f"🗓 Доступ до: {fmt_date(u['access_until'])}\n"
         f"📱 Устройств: {len(devices)} / {u['max_devices']}\n\n"
     )
     for d in devices:
@@ -299,7 +300,7 @@ async def adm_tickets(cb: CallbackQuery):
     text = "📨 <b>Открытые обращения</b>\n\n"
     for t in tickets[:10]:
         text += f"#{t['id']} — {t['category']} — <code>{t['user_id']}</code>\n"
-    text += "\nОтправьте номер обращения (#ID) для просмотра."
+    text += "\nИспользуйте кнопки в уведомлении, чтобы ответить."
     await cb.message.edit_text(text, reply_markup=kb.admin_menu())
     await cb.answer()
 
@@ -395,9 +396,7 @@ async def broadcast_group(cb: CallbackQuery, state: FSMContext):
     elif group == "blocked":
         users = [u for u in users if u["status"] == "blocked"]
 
-    await cb.message.edit_text(
-        f"📢 Отправка на <b>{len(users)}</b> пользователей...",
-    )
+    await cb.message.edit_text(f"📢 Отправка на <b>{len(users)}</b> пользователей...")
     await cb.answer()
 
     sent = 0
@@ -424,7 +423,7 @@ async def adm_settings(cb: CallbackQuery):
     await cb.message.edit_text(
         "⚙️ <b>Настройки</b>\n\n"
         f"👑 Владелец: <code>{OWNER_ID}</code>\n"
-        "💳 Платёжная система: не подключена (тестовый режим)\n"
+        "💳 Платёжная система: Telegram Stars (XTR)\n"
         "🌍 Сервер: Германия 🇩🇪\n"
         "🔐 Секреты хранятся в .env\n\n"
         "Расширенные настройки — в следующей версии.",
