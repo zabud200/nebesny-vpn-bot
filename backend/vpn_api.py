@@ -1,10 +1,7 @@
 """
 Интеграция с VPN-инфраструктурой.
 Сейчас — заглушка, возвращающая тестовый vless-ключ.
-
-Для реальной работы подключите API панели (3x-ui / Marzban / WireGuard).
-Пример для Marzban: POST /api/user с токеном из MARZBAN_TOKEN.
-Ключи и токены — только в .env!
+Для реальной работы замените методы на вызовы API панели (Marzban / 3x-ui / WireGuard).
 """
 import uuid
 
@@ -14,7 +11,6 @@ class VPNBackend:
     SERVER_HOST = "de1.nebesny-vpn.example"
 
     async def create_device_config(self, user_id: int, device_type: str, device_name: str) -> str:
-        # TODO: заменить на реальный запрос к VPN-панели
         uid = uuid.uuid4()
         tag = f"NebesnyVPN-{user_id}-{device_type}"
         return (
@@ -23,7 +19,6 @@ class VPNBackend:
         )
 
     async def revoke_device(self, config: str) -> bool:
-        # TODO: отозвать конфиг на панели
         return True
 
     async def server_status(self) -> dict:
