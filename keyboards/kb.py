@@ -1,7 +1,14 @@
-from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton
+from aiogram.types import InlineKeyboardMarkup
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 
+# ==================== Тарифы ====================
+PLAN_PRICES = {7: 1, 30: 1, 90: 1, 180: 1, 365: 1}
+PLAN_DEVICES = {7: 1, 30: 1, 90: 2, 180: 3, 365: 5}
+PLAN_LABELS = {7: "7 дней", 30: "30 дней", 90: "90 дней", 180: "180 дней", 365: "365 дней"}
+
+
+# ==================== Пользовательские ====================
 def main_menu(is_admin: bool = False) -> InlineKeyboardMarkup:
     b = InlineKeyboardBuilder()
     b.button(text="🔌 Подключить VPN", callback_data="connect")
@@ -67,7 +74,39 @@ def support_menu() -> InlineKeyboardMarkup:
     return b.as_markup()
 
 
-# ---------- Admin ----------
+# ==================== Подписка / оплата ====================
+def subscription_plans_kb() -> InlineKeyboardMarkup:
+    b = InlineKeyboardBuilder()
+    for days, stars in PLAN_PRICES.items():
+        b.button(
+            text=f"📅 {PLAN_LABELS[days]} — {stars} ⭐",
+            callback_data=f"buy:{days}",
+        )
+    b.button(text="⬅️ В меню", callback_data="menu")
+    b.adjust(1)
+    return b.as_markup()
+
+
+def pay_kb(days: int, stars: int, devices: int) -> InlineKeyboardMarkup:
+    b = InlineKeyboardBuilder()
+    b.button(
+        text=f"⭐ Оплатить {stars} Stars",
+        callback_data=f"pay:{days}:{stars}:{devices}",
+    )
+    b.button(text="⬅️ Назад", callback_data="buy_subscription")
+    b.adjust(1)
+    return b.as_markup()
+
+
+def buy_btn() -> InlineKeyboardMarkup:
+    b = InlineKeyboardBuilder()
+    b.button(text="💳 Купить / продлить подписку", callback_data="buy_subscription")
+    b.button(text="⬅️ В меню", callback_data="menu")
+    b.adjust(1)
+    return b.as_markup()
+
+
+# ==================== Админ ====================
 def admin_menu() -> InlineKeyboardMarkup:
     b = InlineKeyboardBuilder()
     b.button(text="👥 Пользователи", callback_data="adm:users")
@@ -118,17 +157,9 @@ def broadcast_groups_kb() -> InlineKeyboardMarkup:
     return b.as_markup()
 
 
-def confirm_kb(prefix: str) -> InlineKeyboardMarkup:
-    b = InlineKeyboardBuilder()
-    b.button(text="✅ Отправить", callback_data=f"{prefix}:yes")
-    b.button(text="❌ Отмена", callback_data="adm:cancel")
-    return b.as_markup()
-
-
 def ticket_kb(tid: int) -> InlineKeyboardMarkup:
     b = InlineKeyboardBuilder()
     b.button(text="✏️ Ответить", callback_data=f"adm:ticket_reply:{tid}")
     b.button(text="✅ Закрыть", callback_data=f"adm:ticket_close:{tid}")
-    b.button(text="⬅️ Назад", callback_data="adm:tickets")
-    b.adjust(2, 1)
+    b.adjust(2)
     return b.as_markup()
