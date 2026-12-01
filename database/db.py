@@ -42,6 +42,15 @@ async def init_db():
         created_at TEXT,
         admin_reply TEXT
     );
+    CREATE TABLE IF NOT EXISTS payments (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL,
+        stars INTEGER,
+        days INTEGER,
+        devices INTEGER,
+        charge_id TEXT,
+        created_at TEXT
+    );
     """)
     await db.commit()
     await db.close()
@@ -76,7 +85,16 @@ async def get_all_users():
 
 async def grant_access(tg_id, days, max_devices, sub_name="Стандарт"):
     now = datetime.now()
-    until = now + timedelta(days=days)
+    base = now
+    u = await get_user(tg_id)
+    if u and u.get("access_until") and u.get("status") == "active":
+        try:
+            current = datetime.fromisoformat(u["access_until"])
+            if current > now:
+                base = current
+        except Exception:
+            pass
+    until = base + timedelta(days=days)
     db = await _connect()
     await db.execute(
         """UPDATE users SET status='active', access_until=?, max_devices=?,
@@ -196,3 +214,33 @@ async def get_stats():
         stats[name] = (await cur.fetchone())[0]
     await db.close()
     return stats
+
+
+# ---------- Payments ----------
+async def add_payment(user_id: int, stars: int, days: int, devices: int, charge_id: str):
+    db = await _connect()
+    await db.execute(
+        "INSERT INTO payments (user_id, stars, days, devices, charge_id, created_at) "
+        "VALUES (?,?,?,?,?,?)",
+        (user_id, stars, days, devices, charge_id, datetime.now().isoformat())
+    )
+    await db.commit()
+    await db.close()
+
+
+async def get_user_payments(user_id: int):
+    db = await _connect()
+    cur = await db.execute(
+        "SELECT * FROM payments WHERE user_id=? ORDER BY id DESC", (user_id,)
+    )
+    rows = await cur.fetchall()
+    await db.close()
+    return [dict(r) for r in rows]
+
+
+async def get_income_stars() -> int:
+    db = await _connect()
+    cur = await db.execute("SELECT COALESCE(SUM(stars), 0) FROM payments")
+    total = (await cur.fetchone())[0]
+    await db.close()
+    return int(total or 0)
