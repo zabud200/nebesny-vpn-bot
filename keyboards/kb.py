@@ -3,9 +3,15 @@ from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 
 # ==================== Тарифы ====================
-PLAN_PRICES = {7: 1, 30: 1, 90: 1, 180: 1, 365: 1}
-PLAN_DEVICES = {7: 1, 30: 1, 90: 2, 180: 3, 365: 5}
-PLAN_LABELS = {7: "7 дней", 30: "30 дней", 90: "90 дней", 180: "180 дней", 365: "365 дней"}
+# Ключ: (Название, Цена, Дней, Устройств, Описание)
+PLANS = {
+    "trial": ("Пробный", 0, 3, 1, "Ограниченный тестовый доступ"),
+    "start": ("Старт", 99, 30, 1, "Базовый доступ. Поддержка через бота"),
+    "comfort": ("Комфорт", 199, 30, 3, "Приоритетная поддержка. Удобно для телефона и ПК"),
+    "family": ("Семейный", 299, 30, 5, "Приоритетная поддержка")
+}
+
+REFERRAL_DISCOUNT = 15
 
 
 # ==================== Пользовательские ====================
@@ -15,12 +21,13 @@ def main_menu(is_admin: bool = False) -> InlineKeyboardMarkup:
     b.button(text="👤 Мой аккаунт", callback_data="account")
     b.button(text="📱 Мои устройства", callback_data="devices")
     b.button(text="💳 Моя подписка", callback_data="subscription")
+    b.button(text="🎁 Пригласить друга", callback_data="referral_menu")
     b.button(text="📖 Инструкция", callback_data="instructions")
     b.button(text="🆘 Поддержка", callback_data="support")
     b.button(text="ℹ️ О сервисе", callback_data="about")
     if is_admin:
         b.button(text="🛠 Админ-панель", callback_data="admin_panel")
-    b.adjust(2, 2, 2, 1)
+    b.adjust(2, 2, 2, 2, 1)
     return b.as_markup()
 
 
@@ -75,34 +82,57 @@ def support_menu() -> InlineKeyboardMarkup:
 
 
 # ==================== Подписка / оплата ====================
-def subscription_plans_kb() -> InlineKeyboardMarkup:
+def subscription_plans_kb(user_data: dict) -> InlineKeyboardMarkup:
     b = InlineKeyboardBuilder()
-    for days, stars in PLAN_PRICES.items():
-        b.button(
-            text=f"📅 {PLAN_LABELS[days]} — {stars} ⭐",
-            callback_data=f"buy:{days}",
-        )
+    trial_used = user_data.get("trial_used", 0)
+    has_discount = user_data.get("referrer_id") and user_data.get("referral_bonus_paid") == 0
+    
+    # Пробный
+    if not trial_used:
+        b.button(text=f"📅 Пробный (3 дня) — Бесплатно", callback_data="buy:trial")
+        
+    for key, (name, price, days, devs, desc) in PLANS.items():
+        if key == "trial":
+            continue
+            
+        final_price = price
+        if has_discount:
+            final_price = max(0, price - REFERRAL_DISCOUNT)
+            price_text = f"~~{price}~~ {final_price} ⭐ (скидка 15)"
+        else:
+            price_text = f"{price} ⭐"
+            
+        b.button(text=f"📦 {name} ({days} дн.) — {price_text}", callback_data=f"buy:{key}")
+        
     b.button(text="⬅️ В меню", callback_data="menu")
     b.adjust(1)
     return b.as_markup()
 
 
-def pay_kb(days: int, stars: int, devices: int) -> InlineKeyboardMarkup:
+def pay_kb(plan_key: str, final_price: int, days: int, devs: int) -> InlineKeyboardMarkup:
     b = InlineKeyboardBuilder()
-    b.button(
-        text=f"⭐ Оплатить {stars} Stars",
-        callback_data=f"pay:{days}:{stars}:{devices}",
-    )
-    b.button(text="⬅️ Назад", callback_data="buy_subscription")
+    if final_price == 0:
+        b.button(text="✅ Активировать бесплатно", callback_data=f"pay_free:{plan_key}")
+    else:
+        # Кнопка оплаты через Stars
+        b.button(text=f"⭐ Оплатить {final_price} Stars", callback_data=f"pay_stars:{plan_key}:{final_price}")
+        
+    b.button(text="⬅️ Назад", callback_data="subscription")
     b.adjust(1)
     return b.as_markup()
 
 
 def buy_btn() -> InlineKeyboardMarkup:
     b = InlineKeyboardBuilder()
-    b.button(text="💳 Купить / продлить подписку", callback_data="buy_subscription")
+    b.button(text="💳 Купить / сменить подписку", callback_data="buy_subscription")
     b.button(text="⬅️ В меню", callback_data="menu")
     b.adjust(1)
+    return b.as_markup()
+
+
+def referral_kb() -> InlineKeyboardMarkup:
+    b = InlineKeyboardBuilder()
+    b.button(text="⬅️ В меню", callback_data="menu")
     return b.as_markup()
 
 
@@ -131,7 +161,7 @@ def cancel_kb() -> InlineKeyboardMarkup:
 
 def grant_days_kb() -> InlineKeyboardMarkup:
     b = InlineKeyboardBuilder()
-    for d in (7, 30, 90, 180, 365):
+    for d in (3, 30, 90, 180, 365):
         b.button(text=f"{d} дн.", callback_data=f"adm:days:{d}")
     b.button(text="❌ Отмена", callback_data="adm:cancel")
     b.adjust(3, 2, 1)
