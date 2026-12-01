@@ -1,5 +1,5 @@
 from aiogram import Router, F
-from aiogram.filters import Command
+from aiogram.filters import CommandStart
 from aiogram.types import Message, CallbackQuery
 
 from config import is_admin
@@ -12,13 +12,29 @@ router = Router()
 vpn = VPNBackend()
 
 
-@router.message(Command("start"))
+@router.message(CommandStart())
 async def cmd_start(message: Message):
+    args = message.text.split()
+    referrer_id = None
+    
+    # Обработка реферальной ссылки
+    if len(args) > 1 and args[1].startswith("ref_"):
+        try:
+            ref_id = int(args[1].replace("ref_", ""))
+            if ref_id != message.from_user.id: # Защита от самореферала
+                referrer = await db.get_user(ref_id)
+                if referrer:
+                    referrer_id = ref_id
+        except Exception:
+            pass
+
     await db.create_user(
         message.from_user.id,
         message.from_user.username,
         message.from_user.first_name,
+        referrer_id=referrer_id
     )
+    
     await message.answer(
         "☁️ <b>Добро пожаловать в Небесный VPN!</b>\n\n"
         "Рады видеть тебя в нашем сервисе.\n\n"
@@ -113,7 +129,8 @@ async def account(cb: CallbackQuery):
         f"📅 Регистрация: {fmt_date(u['registered_at'])}\n"
         f"⚡ Статус: {status_map.get(u['status'], u['status'])}\n"
         f"🗓 Доступ до: {fmt_date(u['access_until'])}\n"
-        f"📱 Устройств: {len(devices)} / {u['max_devices']}",
+        f"📱 Устройств: {len(devices)} / {u['max_devices']}\n\n"
+        f"⭐ <b>Ваш баланс:</b> {u.get('stars_balance', 0)} Stars",
         reply_markup=kb.back_to_menu(),
     )
     await cb.answer()
@@ -169,13 +186,39 @@ async def subscription(cb: CallbackQuery):
             f"🗓 Окончание: {fmt_date(u['access_until'])}\n"
             f"⚡ Статус: {u['subscription_status']}\n"
             f"📱 Устройств разрешено: {u['max_devices']}\n"
-            f"⏳ Осталось: {days_left(u)} дн.",
+            f"⏳ Осталось: {days_left(u)} дн.\n\n"
+            f"⭐ <b>Баланс:</b> {u.get('stars_balance', 0)} Stars",
             reply_markup=kb.buy_btn(),
         )
     await cb.answer()
 
 
-# ---------- Instructions ----------
+# ---------- Referral ----------
+@router.callback_query(F.data == "referral_menu")
+async def referral_menu(cb: CallbackQuery):
+    bot_info = await cb.bot.get_me()
+    ref_link = f"https://t.me/{bot_info.username}?start=ref_{cb.from_user.id}"
+    
+    u = await db.get_user(cb.from_user.id)
+    balance = u.get("stars_balance", 0)
+    
+    text = (
+        "🎁 <b>Пригласи друга</b>\n\n"
+        f"Ваша реферальная ссылка:\n<code>{ref_link}</code>\n\n"
+        "<b>Дополнительные условия:</b>\n"
+        "• Друг получает скидку <b>15 ⭐</b> на первую покупку.\n"
+        "• Вам начисляется <b>+30 ⭐</b> после подтверждения его оплаты.\n"
+        "• За одного друга бонус можно получить только один раз.\n"
+        "• Самоприглашения и повторные аккаунты не учитываются.\n"
+        "• Бонусы не выдаются за одну только регистрацию.\n\n"
+        f"💰 <b>Ваш баланс бонусов:</b> {balance} ⭐\n"
+        "<i>(Бонусные звезды можно тратить на покупку подписок прямо в боте)</i>"
+    )
+    await cb.message.edit_text(text, reply_markup=kb.referral_kb(), disable_web_page_preview=True)
+    await cb.answer()
+
+
+# ---------- Instructions & About ----------
 @router.callback_query(F.data == "instructions")
 async def instructions(cb: CallbackQuery):
     await cb.message.edit_text(
@@ -203,14 +246,13 @@ async def instr_item(cb: CallbackQuery):
     await cb.answer()
 
 
-# ---------- About ----------
 @router.callback_query(F.data == "about")
 async def about(cb: CallbackQuery):
     await cb.message.edit_text(
         "ℹ️ <b>О сервисе</b>\n\n"
         "<b>Небесный VPN</b> ☁️\n"
         "Удобное управление VPN-подключением прямо в Telegram.\n\n"
-        "🌍 Первый сервер: Германия 🇩🇪\n"
+        "🌍 Сервер: Нидерланды (Amnezia) 🇳🇱\n"
         "📱 Поддержка: iPhone, Android, Windows, macOS\n"
         "🔒 Индивидуальные ключи для каждого устройства\n\n"
         "Просто. Удобно. Современно.",
