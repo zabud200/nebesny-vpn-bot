@@ -9,7 +9,7 @@ from aiogram.fsm.storage.memory import MemoryStorage
 
 from config import BOT_TOKEN
 from database.db import init_db
-from handlers import user, support, admin
+from handlers import user, support, payment, admin
 
 
 async def main():
@@ -27,9 +27,10 @@ async def main():
     bot = Bot(token=BOT_TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
     dp = Dispatcher(storage=MemoryStorage())
 
-    # Порядок важен: user → support → admin
+    # Порядок важен: user → support → payment → admin
     dp.include_router(user.router)
     dp.include_router(support.router)
+    dp.include_router(payment.router)
     dp.include_router(admin.router)
 
     print("☁️ Небесный VPN: бот запущен")
