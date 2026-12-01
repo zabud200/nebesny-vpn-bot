@@ -45,8 +45,8 @@ async def connect_start(cb: CallbackQuery):
     if not is_active(user):
         await cb.message.edit_text(
             "❌ <b>Нет активного доступа.</b>\n\n"
-            "Чтобы получить доступ — напишите в поддержку.",
-            reply_markup=kb.back_to_menu(),
+            "Оформите подписку в разделе «💳 Моя подписка».",
+            reply_markup=kb.buy_btn(),
         )
         await cb.answer()
         return
@@ -55,7 +55,7 @@ async def connect_start(cb: CallbackQuery):
     if len(devices) >= user["max_devices"]:
         await cb.message.edit_text(
             f"⚠️ <b>Достигнут лимит устройств</b> ({user['max_devices']}).\n\n"
-            "Удалите одно из устройств или обратитесь в поддержку.",
+            "Удалите одно из устройств или оформите тариф с большим количеством.",
             reply_markup=kb.back_to_menu(),
         )
         await cb.answer()
@@ -154,10 +154,12 @@ async def device_del(cb: CallbackQuery):
 @router.callback_query(F.data == "subscription")
 async def subscription(cb: CallbackQuery):
     u = await db.get_user(cb.from_user.id)
-    if not u or not u.get("subscription_name"):
+    if not u or not u.get("subscription_name") or u.get("status") != "active":
         await cb.message.edit_text(
-            "💳 <b>Моя подписка</b>\n\nУ вас нет активной подписки.",
-            reply_markup=kb.back_to_menu(),
+            "💳 <b>Моя подписка</b>\n\n"
+            "У вас нет активной подписки.\n\n"
+            "Оформить можно прямо здесь — оплата в Telegram Stars ⭐.",
+            reply_markup=kb.buy_btn(),
         )
     else:
         await cb.message.edit_text(
@@ -168,7 +170,7 @@ async def subscription(cb: CallbackQuery):
             f"⚡ Статус: {u['subscription_status']}\n"
             f"📱 Устройств разрешено: {u['max_devices']}\n"
             f"⏳ Осталось: {days_left(u)} дн.",
-            reply_markup=kb.back_to_menu(),
+            reply_markup=kb.buy_btn(),
         )
     await cb.answer()
 
