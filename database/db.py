@@ -22,7 +22,11 @@ async def init_db():
         max_devices INTEGER DEFAULT 0,
         subscription_name TEXT,
         subscription_start TEXT,
-        subscription_status TEXT DEFAULT 'none'
+        subscription_status TEXT DEFAULT 'none',
+        stars_balance INTEGER DEFAULT 0,
+        referrer_id INTEGER DEFAULT NULL,
+        referral_bonus_paid INTEGER DEFAULT 0,
+        trial_used INTEGER DEFAULT 0
     );
     CREATE TABLE IF NOT EXISTS devices (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -57,13 +61,18 @@ async def init_db():
 
 
 # ---------- Users ----------
-async def create_user(tg_id, username, first_name):
+async def create_user(tg_id, username, first_name, referrer_id=None):
     db = await _connect()
-    await db.execute(
-        "INSERT OR IGNORE INTO users (telegram_id, username, first_name, registered_at) VALUES (?,?,?,?)",
-        (tg_id, username, first_name, datetime.now().isoformat())
-    )
-    await db.commit()
+    # Проверяем, существует ли уже
+    cur = await db.execute("SELECT telegram_id FROM users WHERE telegram_id = ?", (tg_id,))
+    exists = await cur.fetchone()
+    
+    if not exists:
+        await db.execute(
+            "INSERT INTO users (telegram_id, username, first_name, registered_at, referrer_id) VALUES (?,?,?,?,?)",
+            (tg_id, username, first_name, datetime.now().isoformat(), referrer_id)
+        )
+        await db.commit()
     await db.close()
 
 
@@ -83,7 +92,7 @@ async def get_all_users():
     return [dict(r) for r in rows]
 
 
-async def grant_access(tg_id, days, max_devices, sub_name="Стандарт"):
+async def grant_access(tg_id, days, max_devices, sub_name="Стандарт", is_trial=False):
     now = datetime.now()
     base = now
     u = await get_user(tg_id)
@@ -95,23 +104,22 @@ async def grant_access(tg_id, days, max_devices, sub_name="Стандарт"):
         except Exception:
             pass
     until = base + timedelta(days=days)
+    
     db = await _connect()
-    await db.execute(
-        """UPDATE users SET status='active', access_until=?, max_devices=?,
-           subscription_name=?, subscription_start=?, subscription_status='active'
-           WHERE telegram_id=?""",
-        (until.isoformat(), max_devices, sub_name, now.isoformat(), tg_id)
-    )
-    await db.commit()
-    await db.close()
-
-
-async def revoke_access(tg_id):
-    db = await _connect()
-    await db.execute(
-        "UPDATE users SET status='inactive', access_until=NULL, max_devices=0, subscription_status='inactive' WHERE telegram_id=?",
-        (tg_id,)
-    )
+    if is_trial:
+        await db.execute(
+            """UPDATE users SET status='active', access_until=?, max_devices=?,
+               subscription_name=?, subscription_start=?, subscription_status='active', trial_used=1
+               WHERE telegram_id=?""",
+            (until.isoformat(), max_devices, sub_name, now.isoformat(), tg_id)
+        )
+    else:
+        await db.execute(
+            """UPDATE users SET status='active', access_until=?, max_devices=?,
+               subscription_name=?, subscription_start=?, subscription_status='active'
+               WHERE telegram_id=?""",
+            (until.isoformat(), max_devices, sub_name, now.isoformat(), tg_id)
+        )
     await db.commit()
     await db.close()
 
@@ -119,6 +127,27 @@ async def revoke_access(tg_id):
 async def set_user_status(tg_id, status):
     db = await _connect()
     await db.execute("UPDATE users SET status=? WHERE telegram_id=?", (status, tg_id))
+    await db.commit()
+    await db.close()
+
+
+async def add_stars(tg_id, amount):
+    db = await _connect()
+    await db.execute("UPDATE users SET stars_balance = stars_balance + ? WHERE telegram_id=?", (amount, tg_id))
+    await db.commit()
+    await db.close()
+
+
+async def deduct_stars(tg_id, amount):
+    db = await _connect()
+    await db.execute("UPDATE users SET stars_balance = stars_balance - ? WHERE telegram_id=?", (amount, tg_id))
+    await db.commit()
+    await db.close()
+
+
+async def mark_referral_paid(tg_id):
+    db = await _connect()
+    await db.execute("UPDATE users SET referral_bonus_paid=1 WHERE telegram_id=?", (tg_id,))
     await db.commit()
     await db.close()
 
@@ -226,16 +255,6 @@ async def add_payment(user_id: int, stars: int, days: int, devices: int, charge_
     )
     await db.commit()
     await db.close()
-
-
-async def get_user_payments(user_id: int):
-    db = await _connect()
-    cur = await db.execute(
-        "SELECT * FROM payments WHERE user_id=? ORDER BY id DESC", (user_id,)
-    )
-    rows = await cur.fetchall()
-    await db.close()
-    return [dict(r) for r in rows]
 
 
 async def get_income_stars() -> int:
