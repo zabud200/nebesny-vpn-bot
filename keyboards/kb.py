@@ -5,10 +5,13 @@ from aiogram.utils.keyboard import InlineKeyboardBuilder
 # ==================== Тарифы ====================
 # Ключ: (Название, Цена, Дней, Устройств, Описание)
 PLANS = {
-    "trial": ("Пробный", 0, 3, 1, "Ограниченный тестовый доступ"),
-    "start": ("Старт", 99, 30, 1, "Базовый доступ. Поддержка через бота"),
-    "comfort": ("Комфорт", 199, 30, 3, "Приоритетная поддержка. Удобно для телефона и ПК"),
-    "family": ("Семейный", 299, 30, 5, "Приоритетная поддержка")
+    "trial":      ("Пробный",  0,   3,  1, "Ограниченный тестовый доступ"),
+    "start_30":   ("Старт",    69,  30, 1, "Базовый доступ"),
+    "start_90":   ("Старт",    179, 90, 1, "Базовый доступ"),
+    "comfort_30": ("Комфорт",  119, 30, 3, "Приоритетная поддержка"),
+    "comfort_90": ("Комфорт",  309, 90, 3, "Приоритетная поддержка"),
+    "prime_30":   ("Прайм",    169, 30, 5, "Все серверы · Выбор сервера · Приоритетная поддержка"),
+    "prime_90":   ("Прайм",    449, 90, 5, "Все серверы · Выбор сервера · Приоритетная поддержка"),
 }
 
 REFERRAL_DISCOUNT = 15
@@ -85,25 +88,28 @@ def support_menu() -> InlineKeyboardMarkup:
 def subscription_plans_kb(user_data: dict) -> InlineKeyboardMarkup:
     b = InlineKeyboardBuilder()
     trial_used = user_data.get("trial_used", 0)
-    has_discount = user_data.get("referrer_id") and user_data.get("referral_bonus_paid") == 0
-    
-    # Пробный
+    has_discount = bool(user_data.get("referrer_id")) and user_data.get("referral_bonus_paid") == 0
+
     if not trial_used:
-        b.button(text=f"📅 Пробный (3 дня) — Бесплатно", callback_data="buy:trial")
-        
+        b.button(text="🎁 Пробный · 3 дня · 1 устр. — Бесплатно", callback_data="buy:trial")
+
     for key, (name, price, days, devs, desc) in PLANS.items():
         if key == "trial":
             continue
-            
-        final_price = price
+
         if has_discount:
             final_price = max(0, price - REFERRAL_DISCOUNT)
-            price_text = f"~~{price}~~ {final_price} ⭐ (скидка 15)"
+            price_text = f"<s>{price}</s> {final_price} ⭐"
+            # В inline-кнопках HTML не рендерится, поэтому так:
+            price_text = f"{final_price} ⭐ (скидка {REFERRAL_DISCOUNT})"
         else:
             price_text = f"{price} ⭐"
-            
-        b.button(text=f"📦 {name} ({days} дн.) — {price_text}", callback_data=f"buy:{key}")
-        
+
+        b.button(
+            text=f"{name} · {days} дн. · {devs} устр. — {price_text}",
+            callback_data=f"buy:{key}",
+        )
+
     b.button(text="⬅️ В меню", callback_data="menu")
     b.adjust(1)
     return b.as_markup()
@@ -114,9 +120,7 @@ def pay_kb(plan_key: str, final_price: int, days: int, devs: int) -> InlineKeybo
     if final_price == 0:
         b.button(text="✅ Активировать бесплатно", callback_data=f"pay_free:{plan_key}")
     else:
-        # Кнопка оплаты через Stars
         b.button(text=f"⭐ Оплатить {final_price} Stars", callback_data=f"pay_stars:{plan_key}:{final_price}")
-        
     b.button(text="⬅️ Назад", callback_data="subscription")
     b.adjust(1)
     return b.as_markup()
