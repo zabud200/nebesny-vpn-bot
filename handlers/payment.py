@@ -27,27 +27,31 @@ async def show_plans(cb: CallbackQuery):
 @router.callback_query(F.data.startswith("buy:"))
 async def choose_plan(cb: CallbackQuery):
     plan_key = cb.data.split(":")[1]
-    name, base_price, days, devs, desc = kb.PLANS.get(plan_key, ("Неизвестно", 0, 0, 0, ""))
+    if plan_key not in kb.PLANS:
+        await cb.answer("Тариф не найден", show_alert=True)
+        return
 
+    name, base_price, days, devs, desc = kb.PLANS[plan_key]
     u = await db.get_user(cb.from_user.id)
-    
-    # Логика скидки 15 звезд для приглашенных
+
+    # Скидка по реферальной программе (не для пробного)
     discount = 0
     if u.get("referrer_id") and u.get("referral_bonus_paid") == 0 and plan_key != "trial":
         discount = kb.REFERRAL_DISCOUNT
-        
+
     final_price = max(0, base_price - discount)
 
-    # Проверка на внутренний баланс (если хватает звезд)
+    # Достаточно ли бонусных звезд на балансе?
     if plan_key != "trial" and u.get("stars_balance", 0) >= final_price:
         await cb.message.edit_text(
             f"📦 <b>Тариф «{name}»</b>\n\n"
             f"📅 Срок: <b>{days} дн.</b>\n"
             f"📱 Устройств: <b>{devs}</b>\n"
+            f"📝 {desc}\n\n"
             f"💰 Стоимость: <b>{final_price} ⭐</b>\n\n"
             f"✅ У вас достаточно бонусных звезд на балансе ({u['stars_balance']} ⭐).\n"
             "Вы можете оплатить ими!",
-            reply_markup=kb.pay_kb(plan_key, final_price, days, devs), # Кнопка будет pay_free
+            reply_markup=kb.pay_kb(plan_key, final_price, days, devs),
         )
         await cb.answer()
         return
@@ -72,30 +76,32 @@ async def choose_plan(cb: CallbackQuery):
 @router.callback_query(F.data.startswith("pay_free:"))
 async def process_free(cb: CallbackQuery):
     plan_key = cb.data.split(":")[1]
+    if plan_key not in kb.PLANS:
+        await cb.answer("Тариф не найден", show_alert=True)
+        return
+
     name, price, days, devs, desc = kb.PLANS[plan_key]
-    
     u = await db.get_user(cb.from_user.id)
-    
-    # 1. Если это триал
+
+    # 1) Пробный
     if plan_key == "trial":
         if u.get("trial_used", 0):
             await cb.answer("Пробный период уже использован", show_alert=True)
             return
         await db.grant_access(cb.from_user.id, days, devs, sub_name=name, is_trial=True)
-    
-    # 2. Если это оплата балансом
+
+    # 2) Оплата бонусным балансом
     else:
         discount = kb.REFERRAL_DISCOUNT if (u.get("referrer_id") and u.get("referral_bonus_paid") == 0) else 0
         final_price = max(0, price - discount)
-        
+
         if u.get("stars_balance", 0) < final_price:
             await cb.answer("Недостаточно звезд на балансе", show_alert=True)
             return
-            
+
         await db.deduct_stars(cb.from_user.id, final_price)
         await db.grant_access(cb.from_user.id, days, devs, sub_name=name)
-        
-        # Если юзер приглашенный, отмечаем что скидка использована
+
         if u.get("referrer_id") and u.get("referral_bonus_paid") == 0:
             await db.mark_referral_paid(cb.from_user.id)
             await process_referrer_bonus(cb.bot, u["referrer_id"], cb.from_user.id)
@@ -115,15 +121,19 @@ async def process_free(cb: CallbackQuery):
 async def send_invoice(cb: CallbackQuery):
     _, plan_key, final_price_s = cb.data.split(":")
     final_price = int(final_price_s)
-    
+
+    if plan_key not in kb.PLANS:
+        await cb.answer("Тариф не найден", show_alert=True)
+        return
+
     name, _, days, devs, _ = kb.PLANS[plan_key]
 
     await cb.message.answer_invoice(
-        title=f"Небесный VPN — {name}",
+        title=f"Небесный VPN — {name} ({days} дн.)",
         description=f"Доступ к VPN на {days} дней, до {devs} устройств.",
         payload=f"pay:{plan_key}:{final_price}",
-        provider_token="", # Для Stars пустая строка
-        currency="XTR",    # Telegram Stars
+        provider_token="",   # Для Stars — пустая строка
+        currency="XTR",      # Telegram Stars
         prices=[LabeledPrice(label=f"VPN {name} на {days} дней", amount=final_price)],
         start_parameter="nebesny-vpn",
     )
@@ -153,7 +163,6 @@ async def payment_success(message: Message):
     await db.grant_access(tg_id, days, devs, sub_name=name)
     await db.add_payment(tg_id, final_price, days, devs, sp.telegram_payment_charge_id)
 
-    # Проверяем реферальную программу
     u = await db.get_user(tg_id)
     if u.get("referrer_id") and u.get("referral_bonus_paid") == 0:
         await db.mark_referral_paid(tg_id)
@@ -171,10 +180,10 @@ async def payment_success(message: Message):
 
 
 async def process_referrer_bonus(bot, referrer_id: int, friend_id: int):
-    """Начисляет бонус пригласившему"""
+    """Начисляет бонус пригласившему: +30 ⭐ на баланс."""
     bonus = 30
     await db.add_stars(referrer_id, bonus)
-    
+
     try:
         friend = await db.get_user(friend_id)
         friend_name = friend.get("first_name") or "Пользователь"
@@ -183,7 +192,7 @@ async def process_referrer_bonus(bot, referrer_id: int, friend_id: int):
             f"🎉 <b>Вам начислен бонус!</b>\n\n"
             f"Ваш друг <b>{friend_name}</b> оплатил подписку.\n"
             f"Вам зачислено <b>+{bonus} ⭐</b> на баланс.\n"
-            f"Вы можете потратить их на оплату своего VPN в разделе «💳 Моя подписка»."
+            f"Потратить их можно в разделе «💳 Моя подписка».",
         )
     except Exception:
         pass
