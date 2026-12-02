@@ -12,7 +12,6 @@ from backend.vpn_api import VPNBackend
 router = Router()
 vpn = VPNBackend()
 
-
 @router.message(CommandStart())
 async def cmd_start(message: Message):
     args = message.text.split()
@@ -43,7 +42,6 @@ async def cmd_start(message: Message):
         reply_markup=kb.main_menu(is_admin(message.from_user.id)),
     )
 
-
 @router.callback_query(F.data == "menu")
 async def back_to_menu(cb: CallbackQuery):
     await cb.message.edit_text(
@@ -51,7 +49,6 @@ async def back_to_menu(cb: CallbackQuery):
         reply_markup=kb.main_menu(is_admin(cb.from_user.id)),
     )
     await cb.answer()
-
 
 # ---------- Connect ----------
 @router.callback_query(F.data == "connect")
@@ -81,7 +78,6 @@ async def connect_start(cb: CallbackQuery):
         reply_markup=kb.device_types(),
     )
     await cb.answer()
-
 
 @router.callback_query(F.data.startswith("connect_type:"))
 async def connect_type(cb: CallbackQuery):
@@ -115,23 +111,17 @@ async def connect_type(cb: CallbackQuery):
         f"✅ <b>Устройство добавлено!</b>\n\n"
         f"📱 <b>{name}</b>\n"
         f"🌍 Сервер: {vpn.SERVER_NAME}\n\n"
-        f"🔑 <b>Ключ доступа (текст):</b>\n"
+        f"🔑 <b>Ваша ссылка для подключения (нажмите, чтобы скопировать):</b>\n"
         f"<code>{config}</code>\n\n"
-        f"📖 <b>Как подключиться</b>\n{INSTRUCTIONS[dtype]}\n\n"
-        f"<i>Файл конфигурации отправлен выше. Скачайте его и откройте в приложении AmneziaVPN.</i>",
+        f"📖 <b>Как подключиться (Happ)</b>\n"
+        f"1. Установите приложение <b>Happ</b>.\n"
+        f"2. Нажмите «+» в правом верхнем углу.\n"
+        f"3. Выберите «Добавить из буфера обмена».\n"
+        f"4. Нажмите «Подключиться».",
         reply_markup=kb.back_to_menu(),
         disable_web_page_preview=True,
     )
-    
-    # Отправляем файл .conf отдельным сообщением
-    file = BufferedInputFile(config.encode('utf-8'), filename=f"NebesnyVPN_{dtype}.conf")
-    await cb.message.answer_document(
-        document=file,
-        caption=f"📁 Файл конфигурации для {name}. Откройте его в приложении AmneziaVPN."
-    )
-    
     await cb.answer("Готово ✅")
-
 
 # ---------- Account ----------
 @router.callback_query(F.data == "account")
@@ -154,7 +144,6 @@ async def account(cb: CallbackQuery):
     )
     await cb.answer()
 
-
 # ---------- Devices ----------
 @router.callback_query(F.data == "devices")
 async def devices(cb: CallbackQuery):
@@ -172,7 +161,6 @@ async def devices(cb: CallbackQuery):
         await cb.message.edit_text(text, reply_markup=kb.devices_list(devices_list))
     await cb.answer()
 
-
 @router.callback_query(F.data.startswith("device_del:"))
 async def device_del(cb: CallbackQuery):
     did = int(cb.data.split(":")[1])
@@ -184,7 +172,6 @@ async def device_del(cb: CallbackQuery):
     await vpn.revoke_device(d["config"])
     await cb.answer("Устройство удалено ✅")
     await devices(cb)
-
 
 # ---------- Subscription ----------
 @router.callback_query(F.data == "subscription")
@@ -211,7 +198,6 @@ async def subscription(cb: CallbackQuery):
         )
     await cb.answer()
 
-
 # ---------- Referral ----------
 @router.callback_query(F.data == "referral_menu")
 async def referral_menu(cb: CallbackQuery):
@@ -236,7 +222,6 @@ async def referral_menu(cb: CallbackQuery):
     await cb.message.edit_text(text, reply_markup=kb.referral_kb(), disable_web_page_preview=True)
     await cb.answer()
 
-
 # ---------- Instructions & About ----------
 @router.callback_query(F.data == "instructions")
 async def instructions(cb: CallbackQuery):
@@ -245,7 +230,6 @@ async def instructions(cb: CallbackQuery):
         reply_markup=kb.instructions_menu(),
     )
     await cb.answer()
-
 
 @router.callback_query(F.data.startswith("instr:"))
 async def instr_item(cb: CallbackQuery):
@@ -256,7 +240,7 @@ async def instr_item(cb: CallbackQuery):
             "1. Убедитесь, что доступ активен (раздел «Мой аккаунт»).\n"
             "2. Удалите и заново добавьте устройство.\n"
             "3. Проверьте, что ключ вставлен без пробелов.\n"
-            "4. Перезапустите приложение AmneziaVPN.\n\n"
+            "4. Перезапустите приложение Happ.\n\n"
             "Если не помогло — напишите в поддержку."
         )
     else:
@@ -264,21 +248,19 @@ async def instr_item(cb: CallbackQuery):
     await cb.message.edit_text(text, reply_markup=kb.back_to_menu())
     await cb.answer()
 
-
 @router.callback_query(F.data == "about")
 async def about(cb: CallbackQuery):
     await cb.message.edit_text(
         "ℹ️ <b>О сервисе</b>\n\n"
         "<b>Небесный VPN</b> ☁️\n"
         "Удобное управление VPN-подключением прямо в Telegram.\n\n"
-        "🌍 Сервер: Нидерланды (Amnezia) 🇳🇱\n"
+        "🌍 Сервер: Нидерланды (XRay) 🇳🇱\n"
         "📱 Поддержка: iPhone, Android, Windows, macOS\n"
         "🔒 Индивидуальные ключи для каждого устройства\n\n"
         "Просто. Удобно. Современно.",
         reply_markup=kb.back_to_menu(),
     )
     await cb.answer()
-
 
 @router.callback_query(F.data == "admin_panel")
 async def open_admin(cb: CallbackQuery):
