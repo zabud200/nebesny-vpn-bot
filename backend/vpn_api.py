@@ -51,7 +51,9 @@ class VPNBackend:
                 port = inbound.get("port", 443)
                 
                 # Получаем настройки Reality
-                reality_settings = inbound.get("streamSettings", {}).get("realitySettings", {})
+                stream_settings = inbound.get("streamSettings", {})
+                reality_settings = stream_settings.get("realitySettings", {})
+                
                 private_key = reality_settings.get("privateKey", "")
                 server_name = reality_settings.get("serverNames", ["google.com"])[0]  # SNI
                 short_id = reality_settings.get("shortIds", [""])[0]
