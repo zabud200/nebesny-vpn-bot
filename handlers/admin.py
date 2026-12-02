@@ -10,7 +10,7 @@ from config import is_admin, OWNER_ID
 from database import db
 from keyboards import kb
 from utils.helpers import fmt_date, esc
-from backend.vpn_api import VPNBackend
+from backend.vpn_xray import VPNBackend  # <--- ИСПРАВЛЕНО ТУТ
 
 router = Router()
 vpn = VPNBackend()
@@ -425,7 +425,7 @@ async def adm_settings(cb: CallbackQuery):
         "⚙️ <b>Настройки</b>\n\n"
         f"👑 Владелец: <code>{OWNER_ID}</code>\n"
         "💳 Платёжная система: Telegram Stars (XTR)\n"
-        "🌍 Сервер: Нидерланды (Amnezia) 🇳🇱\n"
+        "🌍 Сервер: Нидерланды (XRay) 🇳🇱\n"
         "🔐 Секреты хранятся в .env\n\n"
         "Расширенные настройки — в следующей версии.",
         reply_markup=kb.admin_menu(),
