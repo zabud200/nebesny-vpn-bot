@@ -1,6 +1,7 @@
+import io
 from aiogram import Router, F
 from aiogram.filters import CommandStart
-from aiogram.types import Message, CallbackQuery
+from aiogram.types import Message, CallbackQuery, BufferedInputFile
 
 from config import is_admin
 from database import db
@@ -16,12 +17,10 @@ vpn = VPNBackend()
 async def cmd_start(message: Message):
     args = message.text.split()
     referrer_id = None
-    
-    # Обработка реферальной ссылки
     if len(args) > 1 and args[1].startswith("ref_"):
         try:
             ref_id = int(args[1].replace("ref_", ""))
-            if ref_id != message.from_user.id: # Защита от самореферала
+            if ref_id != message.from_user.id:
                 referrer = await db.get_user(ref_id)
                 if referrer:
                     referrer_id = ref_id
@@ -98,19 +97,39 @@ async def connect_type(cb: CallbackQuery):
     same = sum(1 for d in devices if d["type"] == dtype)
     name = f"{names.get(dtype, dtype)} #{same + 1}"
 
+    await cb.message.edit_text("⏳ Генерируем ключи на сервере...")
+    
     config = await vpn.create_device_config(cb.from_user.id, dtype, name)
+    
+    if not config:
+        await cb.message.edit_text(
+            "⚠️ Ошибка при создании ключа на сервере. Обратитесь в поддержку.",
+            reply_markup=kb.back_to_menu(),
+        )
+        await cb.answer()
+        return
+
     await db.add_device(cb.from_user.id, name, dtype, config)
 
     await cb.message.edit_text(
         f"✅ <b>Устройство добавлено!</b>\n\n"
         f"📱 <b>{name}</b>\n"
         f"🌍 Сервер: {vpn.SERVER_NAME}\n\n"
-        f"🔑 <b>Ключ доступа</b> (нажми, чтобы скопировать):\n"
+        f"🔑 <b>Ключ доступа (текст):</b>\n"
         f"<code>{config}</code>\n\n"
-        f"📖 <b>Как подключиться</b>\n{INSTRUCTIONS[dtype]}",
+        f"📖 <b>Как подключиться</b>\n{INSTRUCTIONS[dtype]}\n\n"
+        f"<i>Файл конфигурации отправлен выше. Скачайте его и откройте в приложении AmneziaVPN.</i>",
         reply_markup=kb.back_to_menu(),
         disable_web_page_preview=True,
     )
+    
+    # Отправляем файл .conf отдельным сообщением
+    file = BufferedInputFile(config.encode('utf-8'), filename=f"NebesnyVPN_{dtype}.conf")
+    await cb.message.answer_document(
+        document=file,
+        caption=f"📁 Файл конфигурации для {name}. Откройте его в приложении AmneziaVPN."
+    )
+    
     await cb.answer("Готово ✅")
 
 
@@ -237,7 +256,7 @@ async def instr_item(cb: CallbackQuery):
             "1. Убедитесь, что доступ активен (раздел «Мой аккаунт»).\n"
             "2. Удалите и заново добавьте устройство.\n"
             "3. Проверьте, что ключ вставлен без пробелов.\n"
-            "4. Перезапустите VPN-клиент.\n\n"
+            "4. Перезапустите приложение AmneziaVPN.\n\n"
             "Если не помогло — напишите в поддержку."
         )
     else:
