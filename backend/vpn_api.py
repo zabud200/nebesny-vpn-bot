@@ -32,7 +32,7 @@ class VPNBackend:
                     print("Ошибка: Контейнер Amnezia не найден")
                     return None
 
-                # 2. Сканируем папку, чтобы найти реальное имя конфига
+                # 2. Ищем файл конфигурации
                 ls_res = await conn.run(f"docker exec {container_name} ls /opt/amnezia/awg/")
                 files = ls_res.stdout.strip().split()
                 conf_file = next((f for f in files if f.endswith('.conf')), None)
@@ -52,7 +52,7 @@ class VPNBackend:
                     print("Ошибка: Конфиг пустой")
                     return None
 
-                # 4. Достаем PrivateKey сервера из конфига и генерируем из него PublicKey
+                # 4. Достаем PrivateKey сервера и генерируем PublicKey (без команды wg show!)
                 priv_match = re.search(r"PrivateKey\s*=\s*(.*)", current_config)
                 if not priv_match:
                     print("Ошибка: Не удалось найти PrivateKey сервера в конфиге")
