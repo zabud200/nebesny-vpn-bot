@@ -23,19 +23,22 @@ class VPNBackend:
     async def create_device_config(self, user_id: int, device_type: str, device_name: str) -> str:
         try:
             async with await self._get_ssh_connection() as conn:
-                # 1. Находим имя контейнера
+                # 1. Находим имя контейнера (например, amnezia-awg2)
                 result = await conn.run("docker ps --format '{{.Names}}' | grep amnezia", check=True)
                 containers = result.stdout.strip().split('\n')
                 container_name = next((c for c in containers if 'awg' in c or 'wg' in c), None)
                 
                 if not container_name:
-                    raise Exception("Контейнер AmneziaWG не найден.")
+                    print("Ошибка: Контейнер Amnezia не найден")
+                    return None
 
-                # 2. Определяем имя интерфейса (awg0 или wg0)
+                # 2. Определяем правильное имя интерфейса
                 iface_check = await conn.run(f"docker exec {container_name} ls /opt/amnezia/awg/awg0.conf 2>/dev/null && echo 'awg0' || echo 'wg0'")
-                iface_name = iface_check.stdout.strip()
-                if not iface_name:
-                    iface_name = "awg0" # fallback
+                iface_name = iface_check.stdout.strip().split('\n')[-1]
+                if iface_name not in ('awg0', 'wg0'):
+                    iface_name = 'awg0'
+
+                config_path = f"/opt/amnezia/awg/{iface_name}.conf"
 
                 # 3. Генерируем ключи для клиента
                 priv_key_res = await conn.run(f"docker exec {container_name} wg genkey")
@@ -45,7 +48,7 @@ class VPNBackend:
                 public_key = pub_key_res.stdout.strip()
 
                 # 4. Читаем текущий конфиг
-                config_res = await conn.run(f"docker exec {container_name} cat /opt/amnezia/awg/{iface_name}.conf")
+                config_res = await conn.run(f"docker exec {container_name} cat {config_path}")
                 current_config = config_res.stdout
                 
                 # Ищем занятые IP
@@ -59,22 +62,20 @@ class VPNBackend:
                 
                 client_ip = f"10.8.0.{new_ip_octet}"
 
-                # 5. Получаем публичный ключ сервера (исправленная логика)
+                # 5. Получаем публичный ключ сервера (из вывода wg show)
                 server_pub_res = await conn.run(f"docker exec {container_name} wg show {iface_name} public-key")
                 server_pub = server_pub_res.stdout.strip()
                 
                 # Проверка длины ключа (должно быть 44 символа)
                 if not server_pub or len(server_pub) != 44:
-                    # Пробуем альтернативный метод (из конфига)
-                    match = re.search(r"PublicKey = (.*)", current_config)
+                    # Если не получилось, пробуем вытащить из конфига
+                    match = re.search(r"PrivateKey = (.*)", current_config)
                     if match:
-                        server_pub = match.group(1).strip()
-                
-                if not server_pub or len(server_pub) != 44:
-                    print(f"Ошибка: Получен некорректный публичный ключ сервера: '{server_pub}'")
-                    return None
+                        # Нам нужен PublicKey сервера, а не Private, поэтому просто выходим с ошибкой
+                        print(f"Ошибка: Неверный публичный ключ сервера: '{server_pub}'")
+                        return None
 
-                # Собираем параметры обфускации (если они есть в конфиге)
+                # Собираем параметры обфускации (если они есть)
                 jc = re.search(r"Jc = (\d+)", current_config)
                 jmin = re.search(r"Jmin = (\d+)", current_config)
                 jmax = re.search(r"Jmax = (\d+)", current_config)
@@ -87,12 +88,12 @@ class VPNBackend:
 
                 # 6. Добавляем клиента на сервер
                 peer_config = f"\n[Peer]\nPublicKey = {public_key}\nAllowedIPs = {client_ip}/32\n"
-                await conn.run(f"echo '{peer_config}' >> /tmp/peer.conf")
+                await conn.run(f"echo '{peer_config}' > /tmp/peer.conf")
                 await conn.run(f"docker cp /tmp/peer.conf {container_name}:/opt/amnezia/awg/peer.conf")
-                await conn.run(f"docker exec {container_name} sh -c 'cat /opt/amnezia/awg/peer.conf >> /opt/amnezia/awg/{iface_name}.conf'")
+                await conn.run(f"docker exec {container_name} sh -c 'cat /opt/amnezia/awg/peer.conf >> {config_path}'")
                 
                 # 7. Применяем конфиг
-                await conn.run(f"docker exec {container_name} wg syncconf {iface_name} /opt/amnezia/awg/{iface_name}.conf")
+                await conn.run(f"docker exec {container_name} wg syncconf {iface_name} {config_path}")
 
                 # 8. Формируем конфиг для пользователя
                 user_config = f"""[Interface]
@@ -113,12 +114,10 @@ DNS = 1.1.1.1, 8.8.8.8
                 user_config += f"""
 [Peer]
 PublicKey = {server_pub}
-AllowedPIs = 0.0.0.0/0, ::/0
+AllowedIPs = 0.0.0.0/0, ::/0
 Endpoint = {SERVER_HOST}:51820
 PersistentKeepalive = 25
 """
-                # Исправляем опечатку в AllowedIPs (если была)
-                user_config = user_config.replace("AllowedPIs", "AllowedIPs")
                 return user_config
 
         except Exception as e:
