@@ -32,15 +32,9 @@ class VPNBackend:
                     print("Ошибка: Контейнер XRay не найден")
                     return None
 
-                # 2. Ищем файл конфига
-                # Сначала проверяем стандартный путь
-                check_path = await conn.run(f"docker exec {container_name} ls /opt/amnezia/xray/config.json 2>/dev/null")
-                if not check_path.stdout.strip():
-                    # Если нет, ищем любой файл .json в папке xray
-                    find_res = await conn.run(f"docker exec {container_name} find /opt/amnezia/xray -name '*.json' | head -n 1")
-                    config_path = find_res.stdout.strip()
-                else:
-                    config_path = "/opt/amnezia/xray/config.json"
+                # 2. Ищем файл конфига рекурсивно
+                find_res = await conn.run(f"docker exec {container_name} find /opt/amnezia/xray -name '*.json' | head -n 1")
+                config_path = find_res.stdout.strip()
 
                 if not config_path:
                     print("Ошибка: Файл конфига XRay не найден в папке")
@@ -63,7 +57,12 @@ class VPNBackend:
                     return None
 
                 # 4. Извлекаем данные из конфига XRay
-                inbound = config.get("inbounds", [])[0]
+                inbounds = config.get("inbounds", [])
+                if not inbounds:
+                    print("Ошибка: В конфиге нет inbound")
+                    return None
+                
+                inbound = inbounds[0]
                 port = inbound.get("port", 443)
                 
                 stream_settings = inbound.get("streamSettings", {})
@@ -89,7 +88,7 @@ class VPNBackend:
                 uuid_res = await conn.run(f"docker exec {container_name} xray uuid")
                 client_uuid = uuid_res.stdout.strip()
 
-                # 7. Формируем VLESS ссылку (с кодированием URL для безопасности)
+                # 7. Формируем VLESS ссылку
                 vless_url = (
                     f"vless://{client_uuid}@{SERVER_HOST}:{port}"
                     f"?security=reality&sni={server_name}&fp=chrome&pbk={public_key}"
