@@ -7,7 +7,7 @@ from config import is_admin
 from database import db
 from keyboards import kb
 from utils.helpers import is_active, days_left, fmt_date, INSTRUCTIONS
-from backend.vpn_api import VPNBackend
+from backend.vpn_xray import VPNBackend
 
 router = Router()
 vpn = VPNBackend()
@@ -99,7 +99,7 @@ async def connect_type(cb: CallbackQuery):
     
     if not config:
         await cb.message.edit_text(
-            "⚠️ Ошибка v3.0 при создании ключа на сервере. Обратитесь в поддержку.",
+            "⚠️ Ошибка v4.0 при создании ключа на сервере. Обратитесь в поддержку.",
             reply_markup=kb.back_to_menu(),
         )
         await cb.answer()
