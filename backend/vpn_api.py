@@ -32,74 +32,80 @@ class VPNBackend:
                     print("Ошибка: Контейнер Amnezia не найден")
                     return None
 
-                # 2. Сканируем папку, чтобы найти реальное имя конфига (awg0.conf, wg0.conf и т.д.)
+                # 2. Сканируем папку, чтобы найти реальное имя конфига
                 ls_res = await conn.run(f"docker exec {container_name} ls /opt/amnezia/awg/")
                 files = ls_res.stdout.strip().split()
-                # Ищем файл с расширением .conf
                 conf_file = next((f for f in files if f.endswith('.conf')), None)
                 
                 if not conf_file:
-                    print(f"Ошибка: Файл конфигурации не найден в /opt/amnezia/awg/. Файлы: {files}")
+                    print(f"Ошибка: Файл конфигурации не найден. Файлы: {files}")
                     return None
 
                 iface_name = conf_file.replace('.conf', '')
                 config_path = f"/opt/amnezia/awg/{conf_file}"
-                print(f"Найден конфиг: {config_path}, интерфейс: {iface_name}")
 
-                # 3. Генерируем ключи для клиента
-                priv_key_res = await conn.run(f"docker exec {container_name} wg genkey")
-                private_key = priv_key_res.stdout.strip()
-                
-                pub_key_res = await conn.run(f"echo '{private_key}' | docker exec -i {container_name} wg pubkey")
-                public_key = pub_key_res.stdout.strip()
-
-                # 4. Читаем текущий конфиг
+                # 3. Читаем текущий конфиг
                 config_res = await conn.run(f"docker exec {container_name} cat {config_path}")
                 current_config = config_res.stdout
                 
-                # Ищем занятые IP
-                used_ips = re.findall(r"AllowedIPs = 10\.8\.0\.(\d+)", current_config)
+                if not current_config:
+                    print("Ошибка: Конфиг пустой")
+                    return None
+
+                # 4. Достаем PrivateKey сервера из конфига и генерируем из него PublicKey
+                priv_match = re.search(r"PrivateKey\s*=\s*(.*)", current_config)
+                if not priv_match:
+                    print("Ошибка: Не удалось найти PrivateKey сервера в конфиге")
+                    return None
+                
+                server_private_key = priv_match.group(1).strip()
+                pub_res = await conn.run(f"echo '{server_private_key}' | docker exec -i {container_name} wg pubkey")
+                server_pub = pub_res.stdout.strip()
+
+                if not server_pub or len(server_pub) != 44:
+                    print(f"Ошибка: Неверный публичный ключ сервера: '{server_pub}'")
+                    return None
+
+                # 5. Генерируем ключи для клиента
+                client_priv_res = await conn.run(f"docker exec {container_name} wg genkey")
+                client_private = client_priv_res.stdout.strip()
+                
+                client_pub_res = await conn.run(f"echo '{client_private}' | docker exec -i {container_name} wg pubkey")
+                client_public = client_pub_res.stdout.strip()
+
+                # 6. Ищем свободный IP
+                used_ips = re.findall(r"AllowedIPs\s*=\s*10\.8\.0\.(\d+)", current_config)
                 used_ips = [int(ip) for ip in used_ips]
                 
-                # Находим свободный IP
                 new_ip_octet = 2
                 while new_ip_octet in used_ips:
                     new_ip_octet += 1
                 
                 client_ip = f"10.8.0.{new_ip_octet}"
 
-                # 5. Получаем публичный ключ сервера
-                server_pub_res = await conn.run(f"docker exec {container_name} wg show {iface_name} public-key")
-                server_pub = server_pub_res.stdout.strip()
-                
-                # Проверка длины ключа (должно быть 44 символа)
-                if not server_pub or len(server_pub) != 44:
-                    print(f"Ошибка: Неверный публичный ключ сервера: '{server_pub}'")
-                    return None
+                # 7. Собираем параметры обфускации
+                jc = re.search(r"Jc\s*=\s*(\d+)", current_config)
+                jmin = re.search(r"Jmin\s*=\s*(\d+)", current_config)
+                jmax = re.search(r"Jmax\s*=\s*(\d+)", current_config)
+                s1 = re.search(r"S1\s*=\s*(\d+)", current_config)
+                s2 = re.search(r"S2\s*=\s*(\d+)", current_config)
+                h1 = re.search(r"H1\s*=\s*(\d+)", current_config)
+                h2 = re.search(r"H2\s*=\s*(\d+)", current_config)
+                h3 = re.search(r"H3\s*=\s*(\d+)", current_config)
+                h4 = re.search(r"H4\s*=\s*(\d+)", current_config)
 
-                # Собираем параметры обфускации
-                jc = re.search(r"Jc = (\d+)", current_config)
-                jmin = re.search(r"Jmin = (\d+)", current_config)
-                jmax = re.search(r"Jmax = (\d+)", current_config)
-                s1 = re.search(r"S1 = (\d+)", current_config)
-                s2 = re.search(r"S2 = (\d+)", current_config)
-                h1 = re.search(r"H1 = (\d+)", current_config)
-                h2 = re.search(r"H2 = (\d+)", current_config)
-                h3 = re.search(r"H3 = (\d+)", current_config)
-                h4 = re.search(r"H4 = (\d+)", current_config)
-
-                # 6. Добавляем клиента на сервер
-                peer_config = f"\n[Peer]\nPublicKey = {public_key}\nAllowedIPs = {client_ip}/32\n"
+                # 8. Добавляем клиента на сервер
+                peer_config = f"\n[Peer]\nPublicKey = {client_public}\nAllowedIPs = {client_ip}/32\n"
                 await conn.run(f"echo '{peer_config}' > /tmp/peer.conf")
                 await conn.run(f"docker cp /tmp/peer.conf {container_name}:/opt/amnezia/awg/peer.conf")
                 await conn.run(f"docker exec {container_name} sh -c 'cat /opt/amnezia/awg/peer.conf >> {config_path}'")
                 
-                # 7. Применяем конфиг
+                # 9. Применяем конфиг
                 await conn.run(f"docker exec {container_name} wg syncconf {iface_name} {config_path}")
 
-                # 8. Формируем конфиг для пользователя
+                # 10. Формируем конфиг для пользователя
                 user_config = f"""[Interface]
-PrivateKey = {private_key}
+PrivateKey = {client_private}
 Address = {client_ip}/32
 DNS = 1.1.1.1, 8.8.8.8
 """
