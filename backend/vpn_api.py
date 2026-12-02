@@ -2,7 +2,6 @@ import asyncssh
 import os
 import re
 import json
-import urllib.parse
 
 # Данные сервера Amnezia
 SERVER_HOST = "48.103.109.55"
@@ -30,35 +29,31 @@ class VPNBackend:
                 container_name = result.stdout.strip().split('\n')[0] if result.stdout.strip() else None
                 
                 if not container_name:
-                    print("Ошибка: Контейнер XRay не найден")
+                    print("Ошибка v3.0: Контейнер XRay не найден")
                     return None
 
-                # 2. Ищем файл конфига (в логах видно, что это server.json)
+                # 2. Ищем файл конфига
                 find_res = await conn.run(f"docker exec {container_name} find /opt/amnezia/xray -name '*.json' | head -n 1")
                 config_path = find_res.stdout.strip()
 
                 if not config_path:
-                    print("Ошибка: Файл конфига XRay не найден в папке")
+                    print("Ошибка v3.0: Файл конфига XRay не найден")
                     return None
 
-                # 3. Читаем JSON-конфиг
+                # 3. Читаем JSON
                 config_res = await conn.run(f"docker exec {container_name} cat {config_path}")
                 config_json = config_res.stdout
                 
-                if not config_json:
-                    print("Ошибка: Файл конфига XRay пуст")
-                    return None
-                
                 try:
                     config = json.loads(config_json)
-                except json.JSONDecodeError:
-                    print("Ошибка: Не удалось распарсить JSON конфиг XRay")
+                except Exception:
+                    print("Ошибка v3.0: Не удалось распарсить JSON")
                     return None
 
                 # 4. Извлекаем данные
                 inbounds = config.get("inbounds", [])
                 if not inbounds:
-                    print("Ошибка: В конфиге нет inbound")
+                    print("Ошибка v3.0: Нет inbound")
                     return None
                 
                 inbound = inbounds[0]
@@ -71,24 +66,39 @@ class VPNBackend:
                 server_name = reality_settings.get("serverNames", ["google.com"])[0]
                 short_id = reality_settings.get("shortIds", [""])[0]
                 
-                # 5. Генерируем публичный ключ
+                # 5. Генерируем публичный ключ (ИСПРАВЛЕННЫЙ ПАРСИНГ)
+                public_key = ""
                 if private_key:
                     pub_res = await conn.run(f"docker exec {container_name} xray x25519 -i {private_key}")
-                    # В логах видно, что вывод может быть "Private key: ... \n Public key: ..."
-                    match = re.search(r"Public key:\s*(\S+)", pub_res.stdout)
-                    public_key = match.group(1) if match else ""
-                else:
-                    public_key = ""
+                    output = pub_res.stdout.strip()
+                    
+                    # Ищем в выводе строку, которая похожа на публичный ключ
+                    # Ключи Reality всегда заканчиваются на '=' и имеют длину 43 символа
+                    for line in output.split('\n'):
+                        line = line.strip()
+                        if line.endswith("=") and len(line) == 43:
+                            public_key = line
+                            break
+                    
+                    # Если не нашли, пробуем взять вторую строку
+                    if not public_key:
+                        lines = output.split('\n')
+                        if len(lines) >= 2:
+                            public_key = lines[1].strip()
+                            
+                    # Чистим от возможных префиксов (на случай, если формат "Public key: XXX")
+                    if "Public key:" in public_key:
+                        public_key = public_key.split(":")[-1].strip()
 
-                if not public_key:
-                    print(f"Ошибка: Не удалось сгенерировать Public Key. Вывод утилиты: {pub_res.stdout}")
+                if not public_key or len(public_key) != 43:
+                    print(f"Ошибка v3.0: Неверный PublicKey: '{public_key}'. Вывод: {pub_res.stdout}")
                     return None
 
                 # 6. Генерируем UUID
                 uuid_res = await conn.run(f"docker exec {container_name} xray uuid")
                 client_uuid = uuid_res.stdout.strip()
 
-                # 7. Формируем VLESS ссылку
+                # 7. Формируем ссылку
                 vless_url = (
                     f"vless://{client_uuid}@{SERVER_HOST}:{port}"
                     f"?security=reality&sni={server_name}&fp=chrome&pbk={public_key}"
@@ -99,7 +109,7 @@ class VPNBackend:
                 return vless_url
 
         except Exception as e:
-            print(f"Ошибка SSH при создании VLESS конфига: {e}")
+            print(f"Ошибка v3.0 SSH: {e}")
             return None
 
     async def revoke_device(self, config: str) -> bool:
