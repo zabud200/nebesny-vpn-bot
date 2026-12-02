@@ -23,7 +23,7 @@ class VPNBackend:
     async def create_device_config(self, user_id: int, device_type: str, device_name: str) -> str:
         try:
             async with await self._get_ssh_connection() as conn:
-                # 1. Находим имя контейнера (например, amnezia-awg2)
+                # 1. Находим имя контейнера
                 result = await conn.run("docker ps --format '{{.Names}}' | grep amnezia", check=True)
                 containers = result.stdout.strip().split('\n')
                 container_name = next((c for c in containers if 'awg' in c or 'wg' in c), None)
@@ -32,13 +32,19 @@ class VPNBackend:
                     print("Ошибка: Контейнер Amnezia не найден")
                     return None
 
-                # 2. Определяем правильное имя интерфейса
-                iface_check = await conn.run(f"docker exec {container_name} ls /opt/amnezia/awg/awg0.conf 2>/dev/null && echo 'awg0' || echo 'wg0'")
-                iface_name = iface_check.stdout.strip().split('\n')[-1]
-                if iface_name not in ('awg0', 'wg0'):
-                    iface_name = 'awg0'
+                # 2. Сканируем папку, чтобы найти реальное имя конфига (awg0.conf, wg0.conf и т.д.)
+                ls_res = await conn.run(f"docker exec {container_name} ls /opt/amnezia/awg/")
+                files = ls_res.stdout.strip().split()
+                # Ищем файл с расширением .conf
+                conf_file = next((f for f in files if f.endswith('.conf')), None)
+                
+                if not conf_file:
+                    print(f"Ошибка: Файл конфигурации не найден в /opt/amnezia/awg/. Файлы: {files}")
+                    return None
 
-                config_path = f"/opt/amnezia/awg/{iface_name}.conf"
+                iface_name = conf_file.replace('.conf', '')
+                config_path = f"/opt/amnezia/awg/{conf_file}"
+                print(f"Найден конфиг: {config_path}, интерфейс: {iface_name}")
 
                 # 3. Генерируем ключи для клиента
                 priv_key_res = await conn.run(f"docker exec {container_name} wg genkey")
@@ -62,20 +68,16 @@ class VPNBackend:
                 
                 client_ip = f"10.8.0.{new_ip_octet}"
 
-                # 5. Получаем публичный ключ сервера (из вывода wg show)
+                # 5. Получаем публичный ключ сервера
                 server_pub_res = await conn.run(f"docker exec {container_name} wg show {iface_name} public-key")
                 server_pub = server_pub_res.stdout.strip()
                 
                 # Проверка длины ключа (должно быть 44 символа)
                 if not server_pub or len(server_pub) != 44:
-                    # Если не получилось, пробуем вытащить из конфига
-                    match = re.search(r"PrivateKey = (.*)", current_config)
-                    if match:
-                        # Нам нужен PublicKey сервера, а не Private, поэтому просто выходим с ошибкой
-                        print(f"Ошибка: Неверный публичный ключ сервера: '{server_pub}'")
-                        return None
+                    print(f"Ошибка: Неверный публичный ключ сервера: '{server_pub}'")
+                    return None
 
-                # Собираем параметры обфускации (если они есть)
+                # Собираем параметры обфускации
                 jc = re.search(r"Jc = (\d+)", current_config)
                 jmin = re.search(r"Jmin = (\d+)", current_config)
                 jmax = re.search(r"Jmax = (\d+)", current_config)
