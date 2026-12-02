@@ -99,7 +99,7 @@ async def connect_type(cb: CallbackQuery):
     
     if not config:
         await cb.message.edit_text(
-            "⚠️ Ошибка при создании ключа на сервере. Обратитесь в поддержку.",
+            "⚠️ Ошибка v3.0 при создании ключа на сервере. Обратитесь в поддержку.",
             reply_markup=kb.back_to_menu(),
         )
         await cb.answer()
