@@ -3,7 +3,6 @@ from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 
 # ==================== Тарифы ====================
-# Ключ: (Название, Цена, Дней, Устройств, Описание)
 PLANS = {
     "trial":      ("Пробный",  0,   3,  1, "Ограниченный тестовый доступ"),
     "start_30":   ("Старт",    69,  30, 1, "Базовый доступ"),
@@ -99,8 +98,6 @@ def subscription_plans_kb(user_data: dict) -> InlineKeyboardMarkup:
 
         if has_discount:
             final_price = max(0, price - REFERRAL_DISCOUNT)
-            price_text = f"<s>{price}</s> {final_price} ⭐"
-            # В inline-кнопках HTML не рендерится, поэтому так:
             price_text = f"{final_price} ⭐ (скидка {REFERRAL_DISCOUNT})"
         else:
             price_text = f"{price} ⭐"
@@ -122,7 +119,8 @@ def pay_kb(plan_key: str, final_price: int, days: int, devs: int) -> InlineKeybo
     else:
         b.button(text=f"⭐ Оплатить {final_price} Stars", callback_data=f"pay_stars:{plan_key}:{final_price}")
     b.button(text="⬅️ Назад", callback_data="subscription")
-    b.adjust(1)
+    b.button(text="⬅️ В меню", callback_data="menu")
+    b.adjust(1, 1)
     return b.as_markup()
 
 
@@ -153,7 +151,8 @@ def admin_menu() -> InlineKeyboardMarkup:
     b.button(text="📢 Рассылка", callback_data="adm:broadcast")
     b.button(text="📨 Обращения", callback_data="adm:tickets")
     b.button(text="⚙️ Настройки", callback_data="adm:settings")
-    b.adjust(2, 2, 2, 2, 1, 1)
+    b.button(text="⬅️ В меню", callback_data="menu")
+    b.adjust(2, 2, 2, 2, 1, 1, 1)
     return b.as_markup()
 
 
