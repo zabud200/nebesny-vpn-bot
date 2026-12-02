@@ -22,35 +22,34 @@ class VPNBackend:
     async def create_device_config(self, user_id: int, device_type: str, device_name: str) -> str:
         try:
             async with await self._get_ssh_connection() as conn:
-                # 1. Находим контейнер
+                # 1. Контейнер
                 result = await conn.run("docker ps --format '{{.Names}}' | grep xray", check=True)
                 container_name = result.stdout.strip().split('\n')[0] if result.stdout.strip() else None
-                
                 if not container_name:
-                    print("Ошибка v5.0: Контейнер XRay не найден")
+                    print("Ошибка v7.0: Контейнер XRay не найден")
                     return None
 
-                # 2. Находим файл конфига
+                # 2. Путь к JSON
                 find_res = await conn.run(f"docker exec {container_name} find /opt/amnezia/xray -name '*.json' | head -n 1")
                 config_path = find_res.stdout.strip()
                 if not config_path:
-                    print("Ошибка v5.0: Файл конфига XRay не найден")
+                    print("Ошибка v7.0: Файл конфига XRay не найден в /opt/amnezia/xray/")
                     return None
 
-                # 3. Читаем конфиг
+                # 3. Читаем JSON
                 config_res = await conn.run(f"docker exec {container_name} cat {config_path}")
                 config_json = config_res.stdout
                 
                 try:
                     config = json.loads(config_json)
-                except Exception:
-                    print("Ошибка v5.0: Не удалось распарсить JSON")
+                except Exception as e:
+                    print(f"Ошибка v7.0: JSON битый. {e}")
                     return None
 
-                # 4. Извлекаем данные
+                # 4. Достаем настройки
                 inbounds = config.get("inbounds", [])
                 if not inbounds:
-                    print("Ошибка v5.0: Нет inbound")
+                    print("Ошибка v7.0: В JSON нет inbounds")
                     return None
                 
                 inbound = inbounds[0]
@@ -61,30 +60,40 @@ class VPNBackend:
                 server_name = reality_settings.get("serverNames", ["google.com"])[0]
                 short_id = reality_settings.get("shortIds", [""])[0]
                 
-                # 5. БЕРЕМ ГОТОВЫЙ КЛЮЧ ИЗ JSON (без вызова xray)
+                # 5. Ищем PublicKey (4 уровня защиты)
                 public_key = reality_settings.get("publicKey", "")
-
-                # Если в JSON публичного ключа нет, тогда генерируем из приватного (запасной вариант)
-                if not public_key or len(public_key) != 43:
+                
+                if not public_key:
                     private_key = reality_settings.get("privateKey", "")
                     if private_key:
+                        # Пробуем через xray
                         pub_res = await conn.run(f"docker exec {container_name} xray x25519 -i {private_key}")
                         output = pub_res.stdout.strip()
+                        
+                        # Ищем строку 43-44 символа, заканчивающуюся на '='
                         for line in output.split('\n'):
                             line = line.strip()
-                            # Ищем ключ 43 символа, который заканчивается на '=' (или без него)
-                            if len(line) == 43 or (len(line) == 44 and line.endswith("=")):
+                            if len(line) >= 43 and line.endswith("="):
                                 public_key = line
                                 break
+                        
+                        # Если не нашли, берем вторую строку
+                        if not public_key:
+                            lines = output.split('\n')
+                            if len(lines) >= 2:
+                                public_key = lines[1].strip().split()[-1]
 
+                # Если все еще нет — выводим JSON в консоль для дебага
                 if not public_key:
-                    print(f"Ошибка v5.0: Ключ не найден в JSON. Данные: {reality_settings}")
+                    print(f"Ошибка v7.0: Не удалось достать ключ. Вот JSON: {json.dumps(reality_settings, indent=2)}")
                     return None
 
-                # Очищаем ключ от лишних символов
-                public_key = public_key.strip()
+                public_key = public_key.replace("Public key:", "").strip()
+                if len(public_key) != 43:
+                    print(f"Ошибка v7.0: Длина ключа неверная ({len(public_key)}): {public_key}")
+                    return None
 
-                # 6. Генерируем UUID
+                # 6. UUID
                 uuid_res = await conn.run(f"docker exec {container_name} xray uuid")
                 client_uuid = uuid_res.stdout.strip()
 
@@ -99,7 +108,7 @@ class VPNBackend:
                 return vless_url
 
         except Exception as e:
-            print(f"Ошибка v5.0 SSH: {e}")
+            print(f"Ошибка v7.0 SSH: {e}")
             return None
 
     async def revoke_device(self, config: str) -> bool:
