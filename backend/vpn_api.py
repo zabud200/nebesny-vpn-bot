@@ -2,6 +2,7 @@ import asyncssh
 import os
 import re
 import json
+import urllib.parse
 
 # Данные сервера Amnezia
 SERVER_HOST = "48.103.109.55"
@@ -32,7 +33,7 @@ class VPNBackend:
                     print("Ошибка: Контейнер XRay не найден")
                     return None
 
-                # 2. Ищем файл конфига рекурсивно
+                # 2. Ищем файл конфига (в логах видно, что это server.json)
                 find_res = await conn.run(f"docker exec {container_name} find /opt/amnezia/xray -name '*.json' | head -n 1")
                 config_path = find_res.stdout.strip()
 
@@ -40,9 +41,7 @@ class VPNBackend:
                     print("Ошибка: Файл конфига XRay не найден в папке")
                     return None
 
-                print(f"Найден конфиг: {config_path}")
-
-                # 3. Читаем JSON-конфиг XRay
+                # 3. Читаем JSON-конфиг
                 config_res = await conn.run(f"docker exec {container_name} cat {config_path}")
                 config_json = config_res.stdout
                 
@@ -56,7 +55,7 @@ class VPNBackend:
                     print("Ошибка: Не удалось распарсить JSON конфиг XRay")
                     return None
 
-                # 4. Извлекаем данные из конфига XRay
+                # 4. Извлекаем данные
                 inbounds = config.get("inbounds", [])
                 if not inbounds:
                     print("Ошибка: В конфиге нет inbound")
@@ -72,19 +71,20 @@ class VPNBackend:
                 server_name = reality_settings.get("serverNames", ["google.com"])[0]
                 short_id = reality_settings.get("shortIds", [""])[0]
                 
-                # 5. Генерируем публичный ключ из приватного
+                # 5. Генерируем публичный ключ
                 if private_key:
                     pub_res = await conn.run(f"docker exec {container_name} xray x25519 -i {private_key}")
+                    # В логах видно, что вывод может быть "Private key: ... \n Public key: ..."
                     match = re.search(r"Public key:\s*(\S+)", pub_res.stdout)
                     public_key = match.group(1) if match else ""
                 else:
                     public_key = ""
 
                 if not public_key:
-                    print("Ошибка: Не удалось сгенерировать Public Key")
+                    print(f"Ошибка: Не удалось сгенерировать Public Key. Вывод утилиты: {pub_res.stdout}")
                     return None
 
-                # 6. Генерируем UUID для нового пользователя
+                # 6. Генерируем UUID
                 uuid_res = await conn.run(f"docker exec {container_name} xray uuid")
                 client_uuid = uuid_res.stdout.strip()
 
