@@ -9,6 +9,9 @@ BOT_TOKEN = os.getenv("BOT_TOKEN", "").strip()
 OWNER_ID = 7564228003
 ADMIN_IDS = [7791291434]
 
+# Строка подключения к PostgreSQL (Supabase)
+DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
+# Для локального теста
 DB_PATH = os.getenv("DB_PATH", "vpn_bot.db")
 
 
