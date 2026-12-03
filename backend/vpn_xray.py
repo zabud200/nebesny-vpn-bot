@@ -26,14 +26,14 @@ class VPNBackend:
                 result = await conn.run("docker ps --format '{{.Names}}' | grep xray", check=True)
                 container_name = result.stdout.strip().split('\n')[0] if result.stdout.strip() else None
                 if not container_name:
-                    print("Ошибка v9.0: Контейнер XRay не найден")
+                    print("Ошибка v11.0: Контейнер XRay не найден")
                     return None
 
                 # 2. Находим файл конфига
                 find_res = await conn.run(f"docker exec {container_name} find /opt/amnezia/xray -name '*.json' | head -n 1")
                 config_path = find_res.stdout.strip()
                 if not config_path:
-                    print("Ошибка v9.0: Файл конфига XRay не найден")
+                    print("Ошибка v11.0: Файл конфига XRay не найден")
                     return None
 
                 # 3. Читаем JSON-конфиг
@@ -43,13 +43,13 @@ class VPNBackend:
                 try:
                     config = json.loads(config_json)
                 except Exception as e:
-                    print(f"Ошибка v9.0: JSON битый. {e}")
+                    print(f"Ошибка v11.0: JSON битый. {e}")
                     return None
 
                 # 4. Извлекаем настройки
                 inbounds = config.get("inbounds", [])
                 if not inbounds:
-                    print("Ошибка v9.0: В JSON нет inbounds")
+                    print("Ошибка v11.0: В JSON нет inbounds")
                     return None
                 
                 inbound = inbounds[0]
@@ -57,7 +57,8 @@ class VPNBackend:
                 stream_settings = inbound.get("streamSettings", {})
                 reality_settings = stream_settings.get("realitySettings", {})
                 
-                server_name = reality_settings.get("serverNames", ["google.com"])[0]
+                # !!! ЖЕСТКО ЗАДАЕМ SNI, ЧТОБЫ ОБОЙТИ БЛОКИРОВКУ ПРОВАЙДЕРА !!!
+                server_name = "yahoo.com"
                 short_id = reality_settings.get("shortIds", [""])[0]
                 
                 # 5. Получаем PublicKey (публичный ключ сервера Reality)
@@ -79,7 +80,7 @@ class VPNBackend:
                                 public_key = lines[1].strip().split()[-1]
 
                 if not public_key:
-                    print(f"Ошибка v9.0: Ключ не найден. JSON: {json.dumps(reality_settings, indent=2)}")
+                    print(f"Ошибка v11.0: Ключ не найден. JSON: {json.dumps(reality_settings, indent=2)}")
                     return None
 
                 public_key = public_key.replace("Public key:", "").strip()
@@ -89,11 +90,10 @@ class VPNBackend:
                 client_uuid = uuid_res.stdout.strip()
 
                 # 7. Формируем ссылку для AmneziaVPN
-                # Используем fp=firefox вместо chrome, так как chrome часто блокируется провайдерами
-                # flow=xtls-rprx-vision-udp443 разрешает UDP-трафик на порт 443 (QUIC)
+                # Используем fp=chrome и flow=xtls-rprx-vision-udp443
                 vless_url = (
                     f"vless://{client_uuid}@{SERVER_HOST}:{port}"
-                    f"?security=reality&sni={server_name}&fp=firefox&pbk={public_key}"
+                    f"?security=reality&sni={server_name}&fp=chrome&pbk={public_key}"
                     f"&sid={short_id}&type=tcp&flow=xtls-rprx-vision-udp443"
                     f"#NebesnyVPN-{device_type}-{user_id}"
                 )
@@ -101,7 +101,7 @@ class VPNBackend:
                 return vless_url
 
         except Exception as e:
-            print(f"Ошибка v9.0 SSH: {e}")
+            print(f"Ошибка v11.0 SSH: {e}")
             return None
 
     async def revoke_device(self, config: str) -> bool:
