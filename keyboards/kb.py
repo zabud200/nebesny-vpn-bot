@@ -7,8 +7,8 @@ PLANS = {
     "start_90":   ("Старт",    179, 90, 1, "Базовый доступ"),
     "comfort_30": ("Комфорт",  119, 30, 3, "Приоритетная поддержка"),
     "comfort_90": ("Комфорт",  309, 90, 3, "Приоритетная поддержка"),
-    "prime_30":   ("Прайм",    169, 30, 5, "Все серверы · Выбор сервера · Приоритетная поддержка"),
-    "prime_90":   ("Прайм",    449, 90, 5, "Все серверы · Выбор сервера · Приоритетная поддержка"),
+    "prime_30":   ("Прайм",    169, 30, 5, "Все серверы · Выбор сервера"),
+    "prime_90":   ("Прайм",    449, 90, 5, "Все серверы · Выбор сервера"),
 }
 REFERRAL_DISCOUNT = 15
 
@@ -75,7 +75,6 @@ def subscription_plans_kb(user_data: dict) -> InlineKeyboardMarkup:
     b = InlineKeyboardBuilder()
     trial_used = user_data.get("trial_used", 0)
     has_discount = bool(user_data.get("referrer_id")) and user_data.get("referral_bonus_paid") == 0
-
     if not trial_used: b.button(text="🎁 Пробный · 3 дня · 1 устр. — Бесплатно", callback_data="buy:trial")
     for key, (name, price, days, devs, desc) in PLANS.items():
         if key == "trial": continue
@@ -89,7 +88,6 @@ def subscription_plans_kb(user_data: dict) -> InlineKeyboardMarkup:
     b.adjust(1)
     return b.as_markup()
 
-# НОВОЕ: Выбор способа оплаты
 def payment_method_kb(plan_key: str, final_price: int) -> InlineKeyboardMarkup:
     b = InlineKeyboardBuilder()
     if final_price == 0:
@@ -123,6 +121,7 @@ def promo_menu_kb() -> InlineKeyboardMarkup:
 def admin_menu() -> InlineKeyboardMarkup:
     b = InlineKeyboardBuilder()
     b.button(text="👥 Пользователи", callback_data="adm:users")
+    b.button(text="📈 Финансы (Только Владелец)", callback_data="adm:finance") # НОВАЯ КНОПКА
     b.button(text="🔌 VPN-серверы", callback_data="adm:servers")
     b.button(text="📊 Статистика", callback_data="adm:stats")
     b.button(text="🎟 Выдать доступ", callback_data="adm:grant")
@@ -133,7 +132,7 @@ def admin_menu() -> InlineKeyboardMarkup:
     b.button(text="📨 Обращения", callback_data="adm:tickets")
     b.button(text="⚙️ Настройки", callback_data="adm:settings")
     b.button(text="⬅️ В меню", callback_data="menu")
-    b.adjust(2, 2, 2, 2, 1, 1, 1)
+    b.adjust(2, 1, 2, 2, 2, 1, 1, 1)
     return b.as_markup()
 
 def cancel_kb() -> InlineKeyboardMarkup:
