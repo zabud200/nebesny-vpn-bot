@@ -111,3 +111,78 @@ async def devices(cb: CallbackQuery):
 async def device_del(cb: CallbackQuery):
     did = int(cb.data.split(":")[1])
     d = await db.get_device(did)
+    if not d or d["user_id"] != cb.from_user.id:
+        await cb.answer("Не найдено", show_alert=True)
+        return
+    await cb.message.edit_text("⏳ Удаляем устройство с сервера...")
+    await vpn.revoke_device(d["config"]) # Удаляем с сервера
+    await db.delete_device(did)          # Удаляем из БД
+    await cb.answer("Устройство удалено ✅")
+    await devices(cb)
+
+@router.callback_query(F.data == "subscription")
+async def subscription(cb: CallbackQuery):
+    u = await db.get_user(cb.from_user.id)
+    if not u or not u.get("subscription_name") or u.get("status") != "active":
+        await cb.message.edit_text("💳 <b>Моя подписка</b>\n\nУ вас нет активной подписки.", reply_markup=kb.buy_btn())
+    else:
+        await cb.message.edit_text(f"💳 <b>Моя подписка</b>\n\n📦 Тариф: <b>{u['subscription_name']}</b>\n📅 Начало: {fmt_date(u['subscription_start'])}\n🗓 Окончание: {fmt_date(u['access_until'])}\n⏳ Осталось: {days_left(u)} дн.\n📱 Устройств: {u['max_devices']}\n\n⭐ <b>Баланс:</b> {u.get('stars_balance', 0)} Stars", reply_markup=kb.buy_btn())
+    await cb.answer()
+
+@router.callback_query(F.data == "referral_menu")
+async def referral_menu(cb: CallbackQuery):
+    bot_info = await cb.bot.get_me()
+    ref_link = f"https://t.me/{bot_info.username}?start=ref_{cb.from_user.id}"
+    u = await db.get_user(cb.from_user.id)
+    await cb.message.edit_text(f"🎁 <b>Пригласи друга</b>\n\nВаша ссылка:\n<code>{ref_link}</code>\n\n• Друг получает скидку <b>15 ⭐</b>\n• Вам начисляется <b>+30 ⭐</b> после его оплаты.\n\n💰 <b>Ваш баланс:</b> {u.get('stars_balance', 0)} ⭐", reply_markup=kb.referral_kb(), disable_web_page_preview=True)
+    await cb.answer()
+
+# --- ПРОМОКОДЫ ---
+@router.callback_query(F.data == "promo_menu")
+async def promo_menu(cb: CallbackQuery):
+    await cb.message.edit_text("🎟 <b>Промокоды</b>\n\nЗдесь вы можете активировать промокод и получить скидку на подписку.", reply_markup=kb.promo_menu_kb())
+    await cb.answer()
+
+@router.callback_query(F.data == "enter_promo")
+async def enter_promo(cb: CallbackQuery, state: FSMContext):
+    await state.set_state(PromoState.waiting_code)
+    await cb.message.edit_text("✏️ Отправьте промокод одним сообщением:", reply_markup=kb.back_to_menu())
+    await cb.answer()
+
+@router.message(PromoState.waiting_code)
+async def check_promo_code(message: Message, state: FSMContext):
+    code = message.text.strip().upper()
+    promo = await db.check_promo(code)
+    if promo:
+        await db.use_promo(code)
+        await db.add_stars(message.from_user.id, promo["discount"])
+        await message.answer(f"✅ Промокод активирован!\nВам начислено <b>{promo['discount']} ⭐</b> на баланс.", reply_markup=kb.back_to_menu())
+    else:
+        await message.answer("❌ Неверный промокод или он закончился.", reply_markup=kb.back_to_menu())
+    await state.clear()
+
+@router.callback_query(F.data == "instructions")
+async def instructions(cb: CallbackQuery):
+    await cb.message.edit_text("📖 <b>Инструкция</b>\n\nВыберите платформу:", reply_markup=kb.instructions_menu())
+    await cb.answer()
+
+@router.callback_query(F.data.startswith("instr:"))
+async def instr_item(cb: CallbackQuery):
+    key = cb.data.split(":")[1]
+    if key == "help": text = "❗ <b>Если не работает</b>\n\n1. Проверьте доступ.\n2. Пересоздайте устройство.\n3. Перезапустите AmneziaVPN."
+    else: text = INSTRUCTIONS.get(key, "Инструкция не найдена.")
+    await cb.message.edit_text(text, reply_markup=kb.back_to_menu())
+    await cb.answer()
+
+@router.callback_query(F.data == "about")
+async def about(cb: CallbackQuery):
+    await cb.message.edit_text("ℹ️ <b>О сервисе</b>\n\n<b>Небесный VPN</b> ☁️\n🌍 Сервер: Нидерланды 🇳🇱\n🔒 Индивидуальные ключи\n\nПросто. Удобно. Современно.", reply_markup=kb.back_to_menu())
+    await cb.answer()
+
+@router.callback_query(F.data == "admin_panel")
+async def open_admin(cb: CallbackQuery):
+    if not is_admin(cb.from_user.id):
+        await cb.answer("Нет доступа", show_alert=True)
+        return
+    await cb.message.edit_text("🛠 <b>Админ-панель</b>", reply_markup=kb.admin_menu())
+    await cb.answer()
