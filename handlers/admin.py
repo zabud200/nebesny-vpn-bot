@@ -92,4 +92,177 @@ async def adm_users(cb: CallbackQuery, state: FSMContext):
 async def adm_grant(cb: CallbackQuery, state: FSMContext):
     if not _guard(cb): return
     await state.set_state(AdminStates.grant_user_id)
-    await cb.message.edit
+    await cb.message.edit_text("🎟 <b>Выдать доступ</b>\n\nОтправьте Telegram ID:", reply_markup=kb.cancel_kb())
+    await cb.answer()
+
+@router.message(AdminStates.grant_user_id)
+async def grant_get_id(message: Message, state: FSMContext):
+    if not is_admin(message.from_user.id): return
+    try: tg_id = int(message.text.strip())
+    except: return await message.answer("Неверный ID.")
+    u = await db.get_user(tg_id)
+    if not u: return await message.answer("Пользователь не найден.")
+    await state.update_data(target=tg_id)
+    await state.set_state(None)
+    await message.answer(f"👤 Пользователь: <b>{esc(u['first_name'])}</b> (<code>{tg_id}</code>)\n\nВыберите срок:", reply_markup=kb.grant_days_kb())
+
+@router.callback_query(F.data.startswith("adm:days:"))
+async def grant_days(cb: CallbackQuery, state: FSMContext):
+    if not _guard(cb): return
+    days = int(cb.data.split(":")[2])
+    await state.update_data(days=days)
+    await cb.message.edit_text(f"📅 Срок: <b>{days} дн.</b>\n\nВыберите количество устройств:", reply_markup=kb.grant_devs_kb())
+    await cb.answer()
+
+@router.callback_query(F.data.startswith("adm:devs:"))
+async def grant_devs(cb: CallbackQuery, state: FSMContext):
+    if not _guard(cb): return
+    n = int(cb.data.split(":")[2])
+    data = await state.get_data()
+    tg_id, days = data.get("target"), data.get("days")
+    if not tg_id or not days: return await cb.answer("Сессия истекла", show_alert=True)
+    await db.grant_access(tg_id, days, n, sub_name=f"Выдан админом")
+    await state.clear()
+    await cb.message.edit_text(f"✅ Доступ выдан <code>{tg_id}</code> ({days} дн., {n} устр.).", reply_markup=kb.admin_menu())
+    await cb.answer("Готово")
+    try: await cb.bot.send_message(tg_id, f"🎉 <b>Вам выдан доступ!</b>\n\n📅 {days} дн.\n📱 {n} устр.\n\nОткройте «🔌 Подключить VPN».", reply_markup=kb.main_menu())
+    except: pass
+
+@router.callback_query(F.data == "adm:block")
+async def adm_block(cb: CallbackQuery, state: FSMContext):
+    if not _guard(cb): return
+    await state.set_state(AdminStates.block_user_id)
+    await cb.message.edit_text("🚫 Введите Telegram ID для блокировки:", reply_markup=kb.cancel_kb())
+    await cb.answer()
+
+@router.message(AdminStates.block_user_id)
+async def block_do(message: Message, state: FSMContext):
+    if not is_admin(message.from_user.id): return
+    try: tg_id = int(message.text.strip())
+    except: return await message.answer("Неверный ID.")
+    u = await db.get_user(tg_id)
+    if not u: return await message.answer("Не найден.")
+    await db.set_user_status(tg_id, "blocked")
+    await state.clear()
+    await message.answer(f"🚫 Пользователь <code>{tg_id}</code> заблокирован.", reply_markup=kb.admin_menu())
+    try: await message.bot.send_message(tg_id, "🚫 Ваш доступ заблокирован.")
+    except: pass
+
+@router.callback_query(F.data == "adm:unblock")
+async def adm_unblock(cb: CallbackQuery, state: FSMContext):
+    if not _guard(cb): return
+    await state.set_state(AdminStates.unblock_user_id)
+    await cb.message.edit_text("🔓 Введите Telegram ID для разблокировки:", reply_markup=kb.cancel_kb())
+    await cb.answer()
+
+@router.message(AdminStates.unblock_user_id)
+async def unblock_do(message: Message, state: FSMContext):
+    if not is_admin(message.from_user.id): return
+    try: tg_id = int(message.text.strip())
+    except: return await message.answer("Неверный ID.")
+    u = await db.get_user(tg_id)
+    if not u: return await message.answer("Не найден.")
+    await db.set_user_status(tg_id, "inactive")
+    await state.clear()
+    await message.answer(f"🔓 Пользователь <code>{tg_id}</code> разблокирован.", reply_markup=kb.admin_menu())
+    try: await message.bot.send_message(tg_id, "✅ Ваш аккаунт разблокирован.")
+    except: pass
+
+@router.callback_query(F.data == "adm:devices")
+async def adm_devices(cb: CallbackQuery, state: FSMContext):
+    if not _guard(cb): return
+    await state.set_state(AdminStates.devices_user_id)
+    await cb.message.edit_text("📱 Введите Telegram ID пользователя:", reply_markup=kb.cancel_kb())
+    await cb.answer()
+
+@router.message(AdminStates.devices_user_id)
+async def devices_lookup(message: Message, state: FSMContext):
+    if not is_admin(message.from_user.id): return
+    try: tg_id = int(message.text.strip())
+    except: return await message.answer("Неверный ID.")
+    u = await db.get_user(tg_id)
+    if not u: return await message.answer("Не найден.")
+    devices = await db.get_devices(tg_id)
+    await state.clear()
+    text = f"👤 <b>{esc(u['first_name'])}</b> (<code>{tg_id}</code>)\n⚡ {u['status']}\n🗓 {fmt_date(u['access_until'])}\n📱 {len(devices)} / {u['max_devices']}\n\n"
+    for d in devices: text += f"• {d['name']} ({d['type']})\n"
+    if not devices: text += "Устройств нет."
+    await message.answer(text, reply_markup=kb.admin_menu())
+
+@router.callback_query(F.data == "adm:tickets")
+async def adm_tickets(cb: CallbackQuery):
+    if not _guard(cb): return
+    tickets = await db.get_open_tickets()
+    if not tickets: return await cb.message.edit_text("📨 <b>Обращения</b>\n\nОткрытых нет.", reply_markup=kb.admin_menu())
+    text = "📨 <b>Обращения</b>\n\n"
+    for t in tickets[:10]: text += f"#{t['id']} — {t['category']} — <code>{t['user_id']}</code>\n"
+    await cb.message.edit_text(text, reply_markup=kb.admin_menu())
+    await cb.answer()
+
+@router.callback_query(F.data.startswith("adm:ticket_reply:"))
+async def ticket_reply_start(cb: CallbackQuery, state: FSMContext):
+    if not _guard(cb): return
+    tid = int(cb.data.split(":")[2])
+    await state.update_data(ticket_id=tid)
+    await state.set_state(AdminStates.ticket_reply)
+    await cb.message.edit_text(f"✏️ Введите ответ на #{tid}:", reply_markup=kb.cancel_kb())
+    await cb.answer()
+
+@router.message(AdminStates.ticket_reply)
+async def ticket_reply_send(message: Message, state: FSMContext):
+    if not is_admin(message.from_user.id): return
+    data = await state.get_data()
+    tid = data.get("ticket_id")
+    t = await db.get_ticket(tid)
+    if not t: await state.clear(); return await message.answer("Не найдено.")
+    await db.reply_ticket(tid, message.text)
+    await state.clear()
+    await message.answer(f"✅ Ответ отправлен.", reply_markup=kb.admin_menu())
+    try: await message.bot.send_message(t["user_id"], f"📩 <b>Ответ поддержки</b>\n\n{esc(message.text)}")
+    except: pass
+
+@router.callback_query(F.data.startswith("adm:ticket_close:"))
+async def ticket_close(cb: CallbackQuery):
+    if not _guard(cb): return
+    tid = int(cb.data.split(":")[2])
+    await db.reply_ticket(tid, "(закрыто)")
+    await cb.message.edit_text("✅ Закрыто.", reply_markup=kb.admin_menu())
+    await cb.answer()
+
+@router.callback_query(F.data == "adm:broadcast")
+async def adm_broadcast(cb: CallbackQuery, state: FSMContext):
+    if not _guard(cb): return
+    await state.set_state(AdminStates.broadcast_text)
+    await cb.message.edit_text("📢 <b>Рассылка</b>\n\nОтправьте текст:", reply_markup=kb.cancel_kb())
+    await cb.answer()
+
+@router.message(AdminStates.broadcast_text)
+async def broadcast_text(message: Message, state: FSMContext):
+    if not is_admin(message.from_user.id): return
+    await state.update_data(text=message.html_text or message.text)
+    await message.answer(f"👁 <b>Предпросмотр</b>\n\n{message.html_text}\n\nКому?", reply_markup=kb.broadcast_groups_kb())
+
+@router.callback_query(F.data.startswith("adm:bc:"))
+async def broadcast_group(cb: CallbackQuery, state: FSMContext):
+    if not _guard(cb): return
+    group = cb.data.split(":")[2]
+    data = await state.get_data()
+    text = data.get("text")
+    if not text: return await cb.answer("Сессия истекла", show_alert=True)
+    users = await db.get_all_users()
+    if group == "active": users = [u for u in users if u["status"] == "active"]
+    elif group == "blocked": users = [u for u in users if u["status"] == "blocked"]
+    await cb.message.edit_text(f"📢 Отправка {len(users)} польз...")
+    await cb.answer()
+    sent = 0
+    for u in users:
+        try: await cb.bot.send_message(u["telegram_id"], text); sent += 1; await asyncio.sleep(0.05)
+        except: pass
+    await state.clear()
+    await cb.message.edit_text(f"✅ Отправлено <b>{sent}</b> / {len(users)}", reply_markup=kb.admin_menu())
+
+@router.callback_query(F.data == "adm:settings")
+async def adm_settings(cb: CallbackQuery):
+    if not _guard(cb): return
+    await cb.message.edit_text(f"⚙️ <b>Настройки</b>\n\n👑 Владелец: <code>{OWNER_ID}</code>\n🌍 Сервер: Нидерланды\n💳 Оплата: Stars, Crypto", reply_markup=kb.admin_menu())
+    await cb.answer()
