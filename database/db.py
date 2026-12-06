@@ -31,23 +31,24 @@ async def init_db():
         );
         CREATE TABLE IF NOT EXISTS payments (
             id SERIAL PRIMARY KEY, user_id BIGINT NOT NULL, stars INTEGER, days INTEGER,
-            devices INTEGER, charge_id TEXT, created_at TEXT
+            devices INTEGER, charge_id TEXT, created_at TEXT,
+            method TEXT DEFAULT 'stars'
         );
         CREATE TABLE IF NOT EXISTS promocodes (
             code TEXT PRIMARY KEY, discount INTEGER, uses_left INTEGER
         );
         """)
 
+# ... (остальные функции для users, devices, tickets, промокодов остаются без изменений) ...
+# Сюда я вставляю полный код файла, чтобы тебе не пришлось искать.
+
 async def create_user(tg_id, username, first_name, referrer_id=None):
     pool = await get_pool()
     async with pool.acquire() as conn:
         exists = await conn.fetchval("SELECT telegram_id FROM users WHERE telegram_id = $1", tg_id)
         if not exists:
-            await conn.execute(
-                "INSERT INTO users (telegram_id, username, first_name, registered_at, referrer_id) VALUES ($1,$2,$3,$4,$5)",
-                tg_id, username, first_name, datetime.now().isoformat(), referrer_id
-            )
-            return True # Новый пользователь
+            await conn.execute("INSERT INTO users (telegram_id, username, first_name, registered_at, referrer_id) VALUES ($1,$2,$3,$4,$5)", tg_id, username, first_name, datetime.now().isoformat(), referrer_id)
+            return True
     return False
 
 async def get_user(tg_id):
@@ -69,10 +70,8 @@ async def grant_access(tg_id, days, max_devices, sub_name="Стандарт", is
     if u and u.get("access_until") and u.get("status") == "active":
         try:
             current = datetime.fromisoformat(u["access_until"])
-            if current > now:
-                base = current
-        except Exception:
-            pass
+            if current > now: base = current
+        except Exception: pass
     until = base + timedelta(days=days)
     
     pool = await get_pool()
@@ -163,15 +162,22 @@ async def get_stats():
             stats[name] = await conn.fetchval(q)
         return stats
 
-async def add_payment(user_id: int, stars: int, days: int, devices: int, charge_id: str):
+# --- ОПЛАТЫ ---
+async def add_payment(user_id: int, stars: int, days: int, devices: int, charge_id: str, method: str = "stars"):
     pool = await get_pool()
     async with pool.acquire() as conn:
-        await conn.execute("INSERT INTO payments (user_id, stars, days, devices, charge_id, created_at) VALUES ($1,$2,$3,$4,$5,$6)", user_id, stars, days, devices, charge_id, datetime.now().isoformat())
+        await conn.execute("INSERT INTO payments (user_id, stars, days, devices, charge_id, created_at, method) VALUES ($1,$2,$3,$4,$5,$6,$7)", user_id, stars, days, devices, charge_id, datetime.now().isoformat(), method)
+
+async def get_all_payments():
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        rows = await conn.fetch("SELECT * FROM payments ORDER BY id DESC")
+        return [dict(r) for r in rows]
 
 async def get_income_stars() -> int:
     pool = await get_pool()
     async with pool.acquire() as conn:
-        total = await conn.fetchval("SELECT COALESCE(SUM(stars), 0) FROM payments")
+        total = await conn.fetchval("SELECT COALESCE(SUM(stars), 0) FROM payments WHERE method='stars'")
         return int(total or 0)
 
 # --- ПРОМОКОДЫ ---
