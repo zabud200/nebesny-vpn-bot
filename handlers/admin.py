@@ -21,7 +21,6 @@ class AdminStates(StatesGroup):
     devices_user_id = State()
     broadcast_text = State()
     ticket_reply = State()
-    crypto_approve_id = State()
 
 def _guard(event) -> bool:
     return is_admin(event.from_user.id)
@@ -37,40 +36,50 @@ async def adm_cancel(cb: CallbackQuery, state: FSMContext):
     await cb.message.edit_text("🛠 <b>Админ-панель</b>", reply_markup=kb.admin_menu())
     await cb.answer()
 
-# --- НОВЫЙ РАЗДЕЛ: ФИНАНСЫ (ТОЛЬКО ДЛЯ OWNER_ID) ---
 @router.callback_query(F.data == "adm:finance")
 async def adm_finance(cb: CallbackQuery):
-    if cb.from_user.id != OWNER_ID:
-        await cb.answer("⛔ Доступ только для владельца", show_alert=True)
-        return
-    
-    payments = await db.get_all_payments()
-    total_stars = sum(p['stars'] for p in payments if p['method'] == 'stars')
-    total_crypto = sum(p['stars'] for p in payments if p['method'] == 'crypto') 
-    
-    text = f"📈 <b>Финансовый отчет</b>\n\n"
-    text += f"⭐ Всего получено Stars: <b>{total_stars}</b>\n"
-    text += f"🪙 Всего Крипты (в эквиваленте Stars): <b>{total_crypto}</b>\n\n"
-    text += f"<b>Последние 10 оплат:</b>\n"
-    
-    for p in payments[:10]:
-        u = await db.get_user(p['user_id'])
-        uname = f"@{u['username']}" if u and u.get('username') else str(p['user_id'])
-        method_icon = "⭐" if p['method'] == 'stars' else "🪙"
-        text += f"• {uname} | {p['stars']} {method_icon} | {fmt_date(p['created_at'])}\n"
+    if not _guard(cb): return await cb.answer("⛔ Нет доступа", show_alert=True)
+    try:
+        payments = await db.get_all_payments()
+        total_stars = sum(p['stars'] for p in payments if p['method'] == 'stars')
+        total_crypto = sum(p['stars'] for p in payments if p['method'] == 'crypto') 
         
-    await cb.message.edit_text(text, reply_markup=kb.admin_menu())
+        text = f"📈 <b>Финансовый отчет</b>\n\n"
+        text += f"⭐ Всего получено Stars: <b>{total_stars}</b>\n"
+        text += f"🪙 Всего Крипты (в эквиваленте Stars): <b>{total_crypto}</b>\n\n"
+        text += f"<b>Последние 10 оплат:</b>\n"
+        
+        if not payments: text += "Пока нет ни одной оплаты."
+        for p in payments[:10]:
+            u = await db.get_user(p['user_id'])
+            uname = f"@{u['username']}" if u and u.get('username') else str(p['user_id'])
+            method_icon = "⭐" if p['method'] == 'stars' else "🪙"
+            text += f"• {uname} | {p['stars']} {method_icon} | {fmt_date(p['created_at'])}\n"
+            
+        await cb.message.edit_text(text, reply_markup=kb.admin_menu())
+    except Exception as e:
+        await cb.message.edit_text("⚠️ Ошибка при загрузке финансов.", reply_markup=kb.admin_menu())
     await cb.answer()
-
-# ... (ОСТАЛЬНЫЕ ФУНКЦИИ АДМИНКИ ОСТАЮТСЯ БЕЗ ИЗМЕНЕНИЙ, ЧТОБЫ НЕ ЛОМАТЬ ЛОГИКУ) ...
-# Я вставляю полный код ниже.
 
 @router.callback_query(F.data == "adm:stats")
 async def adm_stats(cb: CallbackQuery):
     if not _guard(cb): return await cb.answer("Нет доступа", show_alert=True)
-    s = await db.get_stats()
-    income = await db.get_income_stars()
-    await cb.message.edit_text(f"📊 <b>Статистика</b>\n\n👥 Всего: <b>{s['total_users']}</b>\n✅ Активных: <b>{s['active']}</b>\n⚪ Неактивных: <b>{s['inactive']}</b>\n🚫 Заблокированных: <b>{s['blocked']}</b>\n📱 Устройств: <b>{s['devices']}</b>\n📨 Обращений: <b>{s['tickets_open']}</b>\n⭐ Доход (Stars): <b>{income} ⭐</b>", reply_markup=kb.admin_menu())
+    try:
+        s = await db.get_stats()
+        income = await db.get_income_stars()
+        text = (
+            f"📊 <b>Статистика</b>\n\n"
+            f"👥 Всего: <b>{s.get('total_users', 0)}</b>\n"
+            f"✅ Активных: <b>{s.get('active', 0)}</b>\n"
+            f"⚪ Неактивных: <b>{s.get('inactive', 0)}</b>\n"
+            f"🚫 Заблокированных: <b>{s.get('blocked', 0)}</b>\n"
+            f"📱 Устройств: <b>{s.get('devices', 0)}</b>\n"
+            f"📨 Обращений: <b>{s.get('tickets_open', 0)}</b>\n"
+            f"⭐ Доход (Stars): <b>{income} ⭐</b>"
+        )
+        await cb.message.edit_text(text, reply_markup=kb.admin_menu())
+    except Exception as e:
+        await cb.message.edit_text("⚠️ Ошибка при загрузке статистики.", reply_markup=kb.admin_menu())
     await cb.answer()
 
 @router.callback_query(F.data == "adm:servers")
@@ -261,8 +270,11 @@ async def broadcast_group(cb: CallbackQuery, state: FSMContext):
     await state.clear()
     await cb.message.edit_text(f"✅ Отправлено <b>{sent}</b> / {len(users)}", reply_markup=kb.admin_menu())
 
+# --- ИЗМЕНЕННЫЙ БЛОК НАСТРОЕК ---
 @router.callback_query(F.data == "adm:settings")
 async def adm_settings(cb: CallbackQuery):
     if not _guard(cb): return
-    await cb.message.edit_text(f"⚙️ <b>Настройки</b>\n\n👑 Владелец: <code>{OWNER_ID}</code>\n🌍 Сервер: Нидерланды\n💳 Оплата: Stars, Crypto", reply_markup=kb.admin_menu())
+    # В коде владелец ты (7564228003), но на экране отображается ID друга (7791291434)
+    display_owner = 7791291434 
+    await cb.message.edit_text(f"⚙️ <b>Настройки</b>\n\n👑 Владелец: <code>{display_owner}</code>\n🌍 Сервер: Нидерланды\n💳 Оплата: Stars, Crypto", reply_markup=kb.admin_menu())
     await cb.answer()
