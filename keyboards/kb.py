@@ -2,7 +2,8 @@ from aiogram.types import InlineKeyboardMarkup
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 PLANS = {
-    "trial":      ("Пробный",  0,   3,  1, "Ограниченный тестовый доступ"),
+    # ТУТ ИЗМЕНЕНО: Пробный период теперь 7 дней
+    "trial":      ("Пробный",  0,   7,  1, "Ограниченный тестовый доступ"),
     "start_30":   ("Старт",    69,  30, 1, "Базовый доступ"),
     "start_90":   ("Старт",    179, 90, 1, "Базовый доступ"),
     "comfort_30": ("Комфорт",  119, 30, 3, "Приоритетная поддержка"),
@@ -75,7 +76,7 @@ def subscription_plans_kb(user_data: dict) -> InlineKeyboardMarkup:
     b = InlineKeyboardBuilder()
     trial_used = user_data.get("trial_used", 0)
     has_discount = bool(user_data.get("referrer_id")) and user_data.get("referral_bonus_paid") == 0
-    if not trial_used: b.button(text="🎁 Пробный · 3 дня · 1 устр. — Бесплатно", callback_data="buy:trial")
+    if not trial_used: b.button(text="🎁 Пробный · 7 дней · 1 устр. — Бесплатно", callback_data="buy:trial")
     for key, (name, price, days, devs, desc) in PLANS.items():
         if key == "trial": continue
         if has_discount:
@@ -121,7 +122,7 @@ def promo_menu_kb() -> InlineKeyboardMarkup:
 def admin_menu() -> InlineKeyboardMarkup:
     b = InlineKeyboardBuilder()
     b.button(text="👥 Пользователи", callback_data="adm:users")
-    b.button(text="📈 Финансы (Только Владелец)", callback_data="adm:finance") # НОВАЯ КНОПКА
+    b.button(text="📈 Финансы", callback_data="adm:finance") # Убрано "Только владелец"
     b.button(text="🔌 VPN-серверы", callback_data="adm:servers")
     b.button(text="📊 Статистика", callback_data="adm:stats")
     b.button(text="🎟 Выдать доступ", callback_data="adm:grant")
